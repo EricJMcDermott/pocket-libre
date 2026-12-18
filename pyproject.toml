@@ -42,9 +42,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Pin the pyannote 3.x stack that diarize.py targets. Unbounded installs
+# resolve pyannote.audio 4.x (token= instead of use_auth_token=),
+# torchaudio>=2.9 (AudioMetaData removed), huggingface_hub>=1.0
+# (use_auth_token removed), and torch>=2.6 (weights_only=True by default),
+# any of which break speaker diarization at runtime (#57).
 diarize = [
-    "pyannote.audio>=3.1.0",
-    "torch>=2.0.0",
+    "pyannote.audio>=3.1.0,<4.0",
+    "torch>=2.0.0,<2.6",
+    "torchaudio>=2.0.0,<2.6",
+    "huggingface_hub>=0.13.0,<1.0",
 ]
 dev = [
     "ruff>=0.14.0",

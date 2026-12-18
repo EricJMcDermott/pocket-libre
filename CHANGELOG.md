@@ -20,6 +20,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   saved before this fix still don't count: delete those recordings one at a
   time with `delete --date … --timestamp …`, or remove the local copy and sync
   again.
+- **Speaker diarization could install a broken pyannote/PyTorch stack.** The
+  `diarize` extra now pins `pyannote.audio>=3.1,<4`, `torch`/`torchaudio<2.6`,
+  and `huggingface_hub<1`, and `diarize.py` accepts both `use_auth_token=`
+  (pyannote 3.x) and `token=` (4.x) when loading the pipeline
+  ([#57](https://github.com/shahcolate/pocket-libre/issues/57)).
 
 ## [1.3.0] — 2026-11-16
 

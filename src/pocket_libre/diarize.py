@@ -4,11 +4,12 @@ Uses pyannote.audio if available (best quality), falls back to a simple
 energy-based heuristic for basic speaker separation.
 
 pyannote.audio requires:
-  pip install pyannote.audio
+  pip install "pocket-libre[diarize]"
   A HuggingFace token (free): https://huggingface.co/settings/tokens
   Accept terms at: https://huggingface.co/pyannote/speaker-diarization-3.1
 """
 
+import inspect
 from dataclasses import dataclass
 
 from rich.console import Console
@@ -16,6 +17,8 @@ from rich.console import Console
 from pocket_libre.llm import as_llm, extract_json
 
 console = Console()
+
+PYANNOTE_PIPELINE = "pyannote/speaker-diarization-3.1"
 
 
 @dataclass
@@ -26,6 +29,34 @@ class SpeakerSegment:
     speaker: str
 
 
+def load_pyannote_pipeline(Pipeline, hf_token: str):
+    """Load the speaker-diarization pipeline with the auth kwarg the install accepts.
+
+    pyannote.audio 3.x takes ``use_auth_token``; 4.x renamed it to ``token``.
+    Prefer the signature when available, and fall back by trying both names so
+    a mismatched install still gets a clear error from the model download
+    rather than a TypeError on the keyword itself (#57).
+    """
+    try:
+        params = inspect.signature(Pipeline.from_pretrained).parameters
+    except (TypeError, ValueError):
+        params = {}
+
+    if "token" in params:
+        auth = {"token": hf_token}
+    elif "use_auth_token" in params:
+        auth = {"use_auth_token": hf_token}
+    else:
+        try:
+            return Pipeline.from_pretrained(PYANNOTE_PIPELINE, token=hf_token)
+        except TypeError:
+            return Pipeline.from_pretrained(
+                PYANNOTE_PIPELINE, use_auth_token=hf_token
+            )
+
+    return Pipeline.from_pretrained(PYANNOTE_PIPELINE, **auth)
+
+
 def diarize_pyannote(audio_path: str, hf_token: str) -> list[SpeakerSegment]:
     """Diarize using pyannote.audio (high quality, needs HuggingFace token)."""
     try:
@@ -33,15 +64,12 @@ def diarize_pyannote(audio_path: str, hf_token: str) -> list[SpeakerSegment]:
     except ImportError:
         console.print(
             "[red]pyannote.audio not installed.[/red] "
-            "Run: [bold]pip install pyannote.audio[/bold]"
+            'Run: [bold]pip install "pocket-libre[diarize]"[/bold]'
         )
         return []
 
     console.print("[dim]Loading pyannote speaker diarization model...[/dim]")
-    pipeline = Pipeline.from_pretrained(
-        "pyannote/speaker-diarization-3.1",
-        use_auth_token=hf_token,
-    )
+    pipeline = load_pyannote_pipeline(Pipeline, hf_token)
 
     console.print("[dim]Running diarization...[/dim]")
     diarization = pipeline(audio_path)
