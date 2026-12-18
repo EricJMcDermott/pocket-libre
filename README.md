@@ -89,11 +89,18 @@ cd pocket-libre
 pip install -e .
 ```
 
-Speaker identification is optional and pulls in PyTorch:
+Speaker identification is optional and pulls in PyTorch. The `diarize` extra
+pins the pyannote.audio 3.x stack (`pyannote.audio<4`, `torch`/`torchaudio<2.6`,
+`huggingface_hub<1`) so a fresh install stays compatible with
+`pyannote/speaker-diarization-3.1`:
 
 ```bash
 pip install -e ".[diarize]"
 ```
+
+Accept the model terms at
+[pyannote/speaker-diarization-3.1](https://huggingface.co/pyannote/speaker-diarization-3.1)
+and put a HuggingFace token in config (`hf_token`) or the setup wizard.
 
 ## Setup
 
@@ -445,8 +452,12 @@ Transcripts made from the old files can be redone with `process`.
 
 **Transcription is slow or runs out of memory.** Whisper model size is the
 lever: `pocket-libre config --set defaults.whisper_model=base.en` is much
-lighter than `large`. Diarization needs PyTorch and a HuggingFace token; without them the
-pipeline falls back to a heuristic speaker split.
+lighter than `large`. Diarization needs the `diarize` extra (PyTorch +
+pyannote.audio 3.x) and a HuggingFace token; without them the pipeline falls
+back to the language model, then a single unnamed speaker. If an older
+unbounded install pulled pyannote 4.x or torch 2.6+, reinstall with
+`pip install -e ".[diarize]"` so the pinned stack replaces it
+([#57](https://github.com/shahcolate/pocket-libre/issues/57)).
 
 **Something else.** Run `pocket-libre doctor --connect` first: it checks most
 of the above and says what to fix. If that doesn't sort it out, open an issue
