@@ -65,7 +65,11 @@ data class RecorderState(
     /** Set when a sync has just ended, with how many recordings it brought. */
     val brought: Int? = null,
     val listIncomplete: Boolean = false,
+    /** False for the look the app takes by itself, whose failure is nothing to bother anyone with. */
+    val byUser: Boolean = true,
 ) {
+    /** What is worth interrupting someone for. */
+    val problem: Trouble? get() = trouble?.takeIf { byUser || it !in setOf(Trouble.NOT_FOUND, Trouble.BLUETOOTH_OFF, Trouble.LOCATION_OFF, Trouble.PERMISSION, Trouble.INTERRUPTED) }
     val busy: Boolean get() = phase != Phase.IDLE && phase != Phase.WAITING
 }
 
@@ -98,15 +102,15 @@ class RecorderManager(
     fun clearTrouble() = set { it.copy(trouble = null, detail = null, brought = null) }
 
     /** Runs [work] unless something is running already. */
-    private fun run(phase: Phase, work: suspend () -> Unit): Boolean {
+    private fun run(phase: Phase, byUser: Boolean = true, work: suspend () -> Unit): Boolean {
         synchronized(this) {
             if (job?.isActive == true && current.value.phase != Phase.WAITING) return false
             job?.cancel()
             radio.obstacle()?.let { o ->
-                set { it.copy(phase = Phase.IDLE, trouble = trouble(o)) }
+                set { it.copy(phase = Phase.IDLE, trouble = trouble(o), byUser = byUser) }
                 return false
             }
-            set { it.copy(phase = phase, trouble = null, detail = null, brought = null, transfer = null) }
+            set { it.copy(phase = phase, trouble = null, detail = null, brought = null, transfer = null, byUser = byUser) }
             job = scope.launch(Dispatchers.Default) {
                 lock.withLock {
                     try {
@@ -203,13 +207,13 @@ class RecorderManager(
 
     // ---- Fetching ----
 
-    fun sync(fast: Boolean = false) = run(Phase.CONNECTING) {
+    fun sync(fast: Boolean = false, byUser: Boolean = true) = run(Phase.CONNECTING, byUser) {
         val row = dao.recorder() ?: return@run
         connected(row.address) { client -> login(client, row); fetch(client, row.id, fast) }
     }
 
     /** Waits for the recorder to come near, fetches what is new, and waits again. */
-    fun watch(pauseMs: Long = 600_000) = run(Phase.WAITING) {
+    fun watch(pauseMs: Long = 600_000) = run(Phase.WAITING, byUser = false) {
         while (true) {
             val row = dao.recorder() ?: return@run
             try {

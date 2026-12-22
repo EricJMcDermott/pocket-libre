@@ -150,7 +150,9 @@ class BleLink private constructor() : PocketLink {
     }
 
     override suspend fun subscribeAudio() = notify(audio ?: throw PocketException("The recorder has no audio channel."), true)
-    override suspend fun unsubscribeAudio() = notify(audio ?: return, false)
+    override suspend fun unsubscribeAudio() {
+        audio?.let { notify(it, false) }
+    }
 
     override suspend fun close() {
         val was = connected

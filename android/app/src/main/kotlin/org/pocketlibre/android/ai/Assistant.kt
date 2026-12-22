@@ -49,7 +49,7 @@ data class SendPlan(
     val model: String,
     val question: String? = null,
 ) {
-    val preview: String get() = requests.joinToString("\n\n") { r -> r.turns.joinToString("\n\n") { it.text } }
+    val preview: String get() = requests.joinToString("\n\n") { r -> r.system + "\n\n" + r.turns.joinToString("\n\n") { it.text } }
     val empty: Boolean get() = passages.isEmpty()
 }
 

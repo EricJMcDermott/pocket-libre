@@ -1,0 +1,115 @@
+package org.pocketlibre.android.ui.library
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.pocketlibre.android.Graph
+import org.pocketlibre.android.data.JobRow
+import org.pocketlibre.android.data.Recording
+import org.pocketlibre.android.data.RecorderRow
+import org.pocketlibre.android.recorder.Phase
+import org.pocketlibre.android.recorder.RecorderState
+import org.pocketlibre.android.recorder.Trouble
+import org.pocketlibre.android.ui.common.Words
+import org.pocketlibre.android.ui.tasks.TaskActions
+import org.pocketlibre.android.ui.tasks.TaskItem
+import org.pocketlibre.core.text.Clock
+
+fun RecorderState.words(): String = when (phase) {
+    Phase.CONNECTING -> "Connecting to your Pocket"
+    Phase.PAIRING -> "Connecting to your Pocket"
+    Phase.LOOKING -> "Looking for new recordings"
+    Phase.FETCHING -> transfer?.let { if (it.count > 1) "Fetching recording ${it.index} of ${it.count}" else "Fetching a recording" } ?: "Fetching"
+    Phase.WAITING, Phase.IDLE -> ""
+}
+
+fun RecorderState.fraction(): Float? = transfer?.takeIf { it.total > 0 }?.let { (it.received.toFloat() / it.total).coerceIn(0f, 1f) }
+
+/** Everything the list shows, from everything it depends on. */
+fun libraryState(recordings: List<Recording>, jobs: List<JobRow>, recorder: RecorderRow?, state: RecorderState, playingId: String?, selection: Set<String>): LibraryState {
+    val work = jobs.filter { it.kind == JobRow.TRANSCRIBE }.associateBy { it.recordingId }
+    val problem = state.problem?.let(Words::trouble)
+    return LibraryState(
+        groups = recordings.groupBy { Words.day(it.startedAt) }.map { (day, rows) -> day to rows.map { row(it, work[it.id], it.id == playingId) } },
+        paired = recorder?.confirmed == true,
+        activity = if (state.busy) Activity(state.words(), state.fraction()) else null,
+        problem = problem?.let { "${it.title}. ${it.text}" },
+        problemAction = problem?.action,
+        selection = selection.intersect(recordings.mapTo(HashSet()) { it.id }),
+        attention = problem != null,
+    )
+}
+
+private fun row(r: Recording, job: JobRow?, playing: Boolean): RecordingRow {
+    val (line, kind) = when {
+        job?.state == JobRow.FAILED -> (job.error ?: "Transcribing didn't work") to LineKind.PROBLEM
+        job?.state == JobRow.RUNNING -> job.stage.ifEmpty { "Transcribing" } to LineKind.WORKING
+        job?.state == JobRow.WAITING -> job.stage to LineKind.QUIET
+        job?.state == JobRow.QUEUED -> "Transcript comes next" to LineKind.QUIET
+        r.silent -> "No speech in this one" to LineKind.QUIET
+        r.excerpt.isNotEmpty() -> r.excerpt to LineKind.EXCERPT
+        else -> "Audio only" to LineKind.QUIET
+    }
+    return RecordingRow(r.id, r.title, "${Words.time(r.startedAt)} · ${Words.length(r.durationMs)}", line, kind, job?.takeIf { it.state == JobRow.RUNNING }?.progress, playing, r.keepLocal)
+}
+
+class LibraryModel(private val graph: Graph) : ViewModel() {
+    private val selection = MutableStateFlow(emptySet<String>())
+    private val dao = graph.library.dao
+
+    private val base = combine(graph.library.recordings(), graph.library.jobs.visible(), dao.recorderFlow(), ::Triple)
+    val state: StateFlow<LibraryState> = combine(
+        base, graph.recorder.state, graph.playback.state.map { if (it.playing) it.recordingId else null }.distinctUntilChanged(), selection,
+    ) { (recordings, jobs, recorder), radio, playing, chosen -> libraryState(recordings, jobs, recorder, radio, playing, chosen) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryState(loaded = false))
+
+    val selected: List<String> get() = state.value.selection.toList()
+
+    fun select(id: String) = selection.update { if (id in it) it - id else it + id }
+    fun clearSelection() { selection.value = emptySet() }
+    fun play(id: String) { viewModelScope.launch { dao.recording(id)?.let(graph.playback::toggle) } }
+
+    fun delete(ids: List<String>, alsoOnMac: Boolean) {
+        clearSelection()
+        graph.scope.launch { graph.remove(ids, alsoOnMac) }
+    }
+}
+
+/** Stops everything that still uses a recording, then deletes it. */
+suspend fun Graph.remove(ids: List<String>, alsoOnMac: Boolean) {
+    for (id in ids) {
+        playback.stop(id)
+        processor.cancelAll(id)
+        library.delete(id, alsoOnMac)
+    }
+    say(if (ids.size == 1) "Recording deleted" else "${ids.size} recordings deleted")
+}
+
+class TasksModel(private val graph: Graph) : ViewModel() {
+    val tasks: StateFlow<List<TaskItem>?> = combine(graph.library.dao.tasks(), graph.library.recordings()) { tasks, recordings ->
+        val titles = recordings.associate { it.id to it.title }
+        tasks.map { t -> TaskItem(t.id, t.text, t.done, t.recordingId?.let { titles[it] }?.let { title -> title + (t.timeMs?.let { " · ${Clock.short(it)}" } ?: "") }, t.recordingId, t.timeMs) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val actions = taskActions(graph, null)
+}
+
+fun taskActions(graph: Graph, recordingId: String?, open: (TaskItem) -> Unit = {}) = object : TaskActions {
+    private fun go(block: suspend () -> Unit) { graph.scope.launch { block() } }
+    override fun add(text: String) = go { graph.library.addTask(text, recordingId) }
+    override fun done(id: String, done: Boolean) = go { graph.library.setTaskDone(id, done) }
+    override fun edit(id: String, text: String) = go { graph.library.editTask(id, text) }
+    override fun delete(id: String) = go { graph.library.deleteTask(id)?.let { t -> graph.say("Task deleted", "Undo") { graph.library.restoreTask(t) } } }
+    override fun open(task: TaskItem) = open.invoke(task)
+}
+
+/** The recorder's troubles that need Android's help before trying again. */
+val Trouble.needsAndroid: Boolean get() = this == Trouble.PERMISSION || this == Trouble.BLUETOOTH_OFF || this == Trouble.LOCATION_OFF

@@ -33,7 +33,16 @@ import org.pocketlibre.android.playback.Playback
 import org.pocketlibre.android.recorder.AndroidRadio
 import org.pocketlibre.android.recorder.Radio
 import org.pocketlibre.android.recorder.RecorderManager
+import kotlinx.coroutines.flow.MutableSharedFlow
+import org.pocketlibre.android.data.Added
+import org.pocketlibre.android.data.ImportException
+import android.net.Uri
 import java.io.File
+
+sealed interface Event {
+    data class Message(val text: String, val action: String? = null, val run: suspend () -> Unit = {}) : Event
+    data class Open(val recordingId: String) : Event
+}
 
 /** The app's parts, put together once. */
 class Graph(val context: Context, val radio: Radio = AndroidRadio(context)) {
@@ -71,6 +80,39 @@ class Graph(val context: Context, val radio: Radio = AndroidRadio(context)) {
     val assistant = Assistant(scope, library, prefs)
     val desktop = DesktopSync(scope, library, files, prefs)
 
+    /** Short messages and places to go, for whichever screen is showing. */
+    val events = MutableSharedFlow<Event>(extraBufferCapacity = 8)
+
+    fun say(text: String, action: String? = null, run: suspend () -> Unit = {}) { events.tryEmit(Event.Message(text, action, run)) }
+
+    /** Copies the files in, one after the other, and opens a single one right away. */
+    fun import(uris: List<Uri>) {
+        scope.launch {
+            var added = 0
+            var known = 0
+            var failure: String? = null
+            for (uri in uris) {
+                try {
+                    val result = importer.fromUri(context.contentResolver, uri)
+                    if (result is Added.New) added++ else known++
+                    library.dao.recording(result.id)?.let { r ->
+                        if (result is Added.New) processor.arrived(r)
+                        if (uris.size == 1) events.emit(Event.Open(r.id))
+                    }
+                } catch (e: ImportException) {
+                    failure = e.message
+                }
+            }
+            when {
+                failure != null -> say(if (uris.size == 1) failure else "$added of ${uris.size} files were added. $failure")
+                known > 0 && uris.size == 1 -> say("This one was already here.")
+                known > 0 -> say("$added added, $known already here.")
+            }
+        }
+    }
+
+    private var lastLook = 0L
+
     /** The app came to the front: finish what was interrupted and see what is new. */
     fun resume() {
         scope.launch {
@@ -78,7 +120,9 @@ class Graph(val context: Context, val radio: Radio = AndroidRadio(context)) {
             processor.start()
             val s = prefs.settings.value
             if (library.dao.recorder()?.confirmed == true && radio.obstacle() == null) {
-                if (s.fetchOnOpen) recorder.sync() else if (s.fetchInBackground) recorder.watch()
+                val now = System.currentTimeMillis()
+                // Coming back from a file picker or a permission question is not a new visit.
+                if (s.fetchOnOpen && now - lastLook > 60_000) { lastLook = now; recorder.sync(byUser = false) } else if (s.fetchInBackground) recorder.watch()
             }
         }
         desktop.start()

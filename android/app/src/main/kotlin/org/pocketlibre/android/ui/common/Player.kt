@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -153,7 +154,3 @@ private fun Destination(text: String, icon: ImageVector, on: Boolean, onClick: (
         Text(text, style = Type.meta.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = if (on) c.action else c.quiet)
     }
 }
-
-private var androidx.compose.ui.semantics.SemanticsPropertyReceiver.selected: Boolean
-    get() = error("write only")
-    set(value) { this[androidx.compose.ui.semantics.SemanticsProperties.Selected] = value }

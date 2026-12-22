@@ -47,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +63,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -119,6 +121,7 @@ data class DetailState(
     val title: String = "",
     val meta: String = "",
     val durationMs: Long = 0,
+    val positionMs: Long = 0,
     val note: String = "",
     val paragraphs: List<Paragraph> = emptyList(),
     val voices: List<Voice> = emptyList(),
@@ -132,6 +135,7 @@ data class DetailState(
     val complete: Boolean = false,
     val local: Boolean = false,
     val language: String = "",
+    val languageTag: String = "",
     val conflicts: Int = 0,
     val startOnNotes: Boolean = false,
 )
@@ -171,7 +175,8 @@ fun DetailScreen(state: DetailState, playback: State<PlaybackState>, peaks: Byte
     val notes = rememberLazyListState()
     val transcript = rememberLazyListState()
     val mine by remember(state.id) { derivedStateOf { playback.value.recordingId == state.id } }
-    var parked by rememberSaveable(state.id) { mutableStateOf(openAt ?: 0L) }
+    var parked by rememberSaveable(state.id) { mutableStateOf(openAt ?: state.positionMs) }
+    LaunchedEffect(state.id) { snapshotFlow { playback.value }.collect { if (it.recordingId == state.id) parked = it.positionMs } }
     val position by remember(state.id) { derivedStateOf { if (playback.value.recordingId == state.id) playback.value.positionMs else parked } }
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
@@ -245,7 +250,7 @@ private fun Tab(text: String, on: Boolean, onClick: () -> Unit) {
     val c = Pocket.colors
     Column(
         Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).clickable(role = Role.Tab, onClick = onClick)
-            .semantics { this[androidx.compose.ui.semantics.SemanticsProperties.Selected] = on }.width(androidx.compose.foundation.layout.IntrinsicSize.Max).heightIn(min = 48.dp).padding(horizontal = 12.dp),
+            .semantics { selected = on }.width(androidx.compose.foundation.layout.IntrinsicSize.Max).heightIn(min = 48.dp).padding(horizontal = 12.dp),
         verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(text, Modifier.padding(bottom = 11.dp), style = Type.label, color = if (on) c.ink else c.quiet)
@@ -482,7 +487,7 @@ private fun ParagraphView(p: Paragraph, index: Int, now: String?, actions: Detai
     val text = buildAnnotatedString {
         p.lines.forEachIndexed { i, l ->
             if (i > 0) append(" ")
-            if (l.id == now) withStyle(SpanStyle(color = c.ink, background = if (c.dark) c.tint else c.tint)) { append(l.text) } else append(l.text)
+            if (l.id == now) withStyle(SpanStyle(color = c.ink, background = c.tint)) { append(l.text) } else append(l.text)
         }
     }
     fun lineAt(offset: Int) = p.lines[(starts.indexOfLast { it <= offset }).coerceIn(0, p.lines.lastIndex)]

@@ -141,7 +141,7 @@ class TranscriptionService : QuietService() {
     override suspend fun watch() {
         val graph = (application as PocketApp).graph
         hold(true)
-        graph.processor.active.conflate().collect { job ->
+        graph.processor.active.collect { job ->
             if (job == null) {
                 delay(1_500)
                 if (graph.processor.active.value == null) end()

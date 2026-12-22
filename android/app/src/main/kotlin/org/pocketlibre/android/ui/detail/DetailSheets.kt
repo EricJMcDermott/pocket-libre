@@ -23,6 +23,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import org.pocketlibre.android.data.ConflictRow
+import org.pocketlibre.android.data.ExportKind
 import org.pocketlibre.android.ui.common.ButtonColumn
 import org.pocketlibre.android.ui.common.ChoiceRow
 import org.pocketlibre.android.ui.common.Hairline
@@ -93,11 +94,18 @@ fun MarkSheet(mark: Mark, onSave: (String) -> Unit, onDelete: () -> Unit) {
     }
 }
 
-enum class ExportKind(val title: String, val detail: String) {
-    AUDIO("Audio", "The original recording, unchanged"),
-    TEXT("Transcript", "Plain text with times and names"),
-    NOTES("Notes and transcript", "Everything on this page, as Markdown"),
-    SUBTITLES("Subtitles", "SRT, for video programs"),
+private val ExportKind.title get() = when (this) {
+    ExportKind.AUDIO -> "Audio"
+    ExportKind.TEXT -> "Transcript"
+    ExportKind.NOTES -> "Notes and transcript"
+    ExportKind.SUBTITLES -> "Subtitles"
+}
+
+private val ExportKind.detail get() = when (this) {
+    ExportKind.AUDIO -> "The original recording, unchanged"
+    ExportKind.TEXT -> "Plain text with times and names"
+    ExportKind.NOTES -> "Everything on this page, as Markdown"
+    ExportKind.SUBTITLES -> "SRT, for video programs"
 }
 
 @Composable
