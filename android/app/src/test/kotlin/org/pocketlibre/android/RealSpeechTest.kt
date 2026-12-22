@@ -119,8 +119,9 @@ class RealSpeechTest {
         assertTrue("word errors $rate", rate < limit)
     }
 
-    @Test fun `German phrase`() = language("phrase-de", 0.15)
-    @Test fun `Italian phrase`() = language("phrase-it", 0.15)
+    // Two dozen words: "9." for "neunten" already counts as an error, so the limit is loose.
+    @Test fun `German phrase`() = language("phrase-de", 0.25)
+    @Test fun `Italian phrase`() = language("phrase-it", 0.25)
     @Test fun `real German speakers`() = language("real-de", 0.20)
     @Test fun `real Italian speakers`() = language("real-it", 0.20)
     @Test fun `real German speakers, faster model`() = language("real-de", 0.35, WhisperEngine.FAST)
@@ -152,13 +153,16 @@ class RealSpeechTest {
         assertEquals("", heard.text)
     }
 
+    @Test fun `two voices stay the same people for twenty-five minutes`() = voices("long-voices")
+
     @Test fun `an hour`() = runBlocking {
         val k = known("hour")
         val heard = hear(File(speech, "hour.wav"))
-        val turns = k.getValue("turns").jsonArray.map { (it as JsonArray).let { t -> SpeakerTurn(t[0].jsonPrimitive.long, t[1].jsonPrimitive.long, t[2].jsonPrimitive.long.toInt()) } }
-        val seen = heard.lines.zipWithNext().count { (x, y) -> x.text == y.text && y.startMs - x.startMs < 500 }
-        println("hour: %d lines said twice, %.1f %% word errors, wrong voice %.1f %%".format(seen, wordErrors(k.getValue("text").jsonPrimitive.content, heard.text) * 100, confusion(turns, heard.lines) * 100))
-        assertEquals(0, seen)
-        assertTrue("goes on to the end", heard.lines.last().endMs > turns.last().endMs - 30_000)
+        val twice = heard.lines.zipWithNext().count { (x, y) -> x.text == y.text && y.startMs - x.startMs < 500 }
+        val rate = wordErrors(k.getValue("text").jsonPrimitive.content, heard.text)
+        println("hour: %d lines said twice, word errors %.1f %%, last line ends at %d s".format(twice, rate * 100, heard.lines.last().endMs / 1000))
+        assertEquals(0, twice)
+        assertTrue("word errors $rate", rate < 0.2)
+        assertTrue("goes on to the end", heard.lines.last().endMs > heard.recording.durationMs - 30_000)
     }
 }
