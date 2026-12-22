@@ -84,8 +84,8 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
     companion object {
         @JvmStatic @Parameters(name = "{0}")
         fun looks() = listOf(
-            arrayOf("pixel-light", "w448dp-h997dp-420dpi", false, 1f),
-            arrayOf("pixel-dark", "w448dp-h997dp-420dpi", true, 1f),
+            arrayOf("pixel-light", "w411dp-h914dp-420dpi", false, 1f),
+            arrayOf("pixel-dark", "w411dp-h914dp-420dpi", true, 1f),
             arrayOf("compact-light", "w360dp-h720dp-320dpi", false, 1f),
             arrayOf("compact-dark", "w360dp-h720dp-320dpi", true, 1f),
             arrayOf("large-type", "w412dp-h915dp-320dpi", false, 2f),

@@ -124,9 +124,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // The models are nearly all of the size, and shrinking can break the
+            // native bridges in ways only a phone shows. What ships is what was tested.
+            isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
         }
         debug {
@@ -136,6 +136,7 @@ android {
 
     sourceSets {
         getByName("main") { assets.srcDir(thirdParty.resolve("assets")) }
+        getByName("test") { kotlin.srcDir("../core/src/fakes/kotlin") }
         getByName("androidTest") { assets.srcDir("src/androidTest/assets") }
     }
 

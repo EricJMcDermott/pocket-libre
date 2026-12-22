@@ -7,6 +7,9 @@ kotlin {
     jvmToolchain(21)
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
+// The pretend recorder is also used by the app's tests.
+sourceSets.test { kotlin.srcDir("src/fakes/kotlin") }
+
 java {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
