@@ -1,0 +1,2 @@
+# Desktop sync companion uses the Python standard library only (3.10+).
+# openssl must be on PATH to mint the local TLS certificate.

@@ -15,3 +15,25 @@ build/
 *.tar.gz
 .ruff_cache/
 .pytest_cache/
+
+# Android
+android/.gradle/
+android/**/build/
+android/local.properties
+android/*.iml
+android/.idea/
+android/captures/
+android/.cxx/
+android/app/release/
+android/keystore/*.jks
+android/keystore/*.keystore
+!android/keystore/README.md
+*.apk
+!dist/PocketLibre-Android.apk
+!dist/PocketLibre-Android.apk.sha256
+*.aab
+.DS_Store
+android/app/src/main/assets/models/*.bin
+android/app/src/main/cpp/third_party/
+android/local.properties
+android/keystore/keystore.properties

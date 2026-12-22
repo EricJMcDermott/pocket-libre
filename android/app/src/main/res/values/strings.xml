@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pocket Libre</string>
+    <string name="nav_library">Library</string>
+    <string name="nav_tasks">Tasks</string>
+    <string name="onboarding_title">Your recordings stay here</string>
+    <string name="onboarding_body">Audio and notes live on this phone. Optional desktop sync and cloud Ask never run until you turn them on.</string>
+    <string name="connect_pocket">Connect Pocket</string>
+    <string name="import_audio">Import audio</string>
+    <string name="skip_setup">Skip for now</string>
+    <string name="search_hint">Search recordings</string>
+    <string name="empty_library">No recordings yet</string>
+    <string name="empty_library_action">Import audio or connect your Pocket</string>
+    <string name="consent_recording">People in the conversation should agree to being recorded.</string>
+    <string name="sync_notification_title">Pocket Libre</string>
+    <string name="sync_notification_text">Transferring recordings…</string>
+</resources>
