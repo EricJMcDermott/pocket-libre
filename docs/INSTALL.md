@@ -11,7 +11,7 @@ about 1 GB of free space, and your Pocket.
 
 1. On the phone, open
    **[github.com/EricJMcDermott/pocket-libre/releases](https://github.com/EricJMcDermott/pocket-libre/releases)**
-   and tap `Pochette-Android.apk`. It is about 600 MB because the speech model
+   and tap `Pochette-Android.apk`. It is about 660 MB because the speech model
    is inside, so use WiFi.
 2. Open the downloaded file. Android asks whether your browser may install
    apps: tap **Settings**, switch on **Allow from this source**, go back, tap
