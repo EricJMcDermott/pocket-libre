@@ -1,0 +1,532 @@
+package org.pocketlibre.android.ui.detail
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import org.pocketlibre.android.playback.PlaybackState
+import org.pocketlibre.android.ui.common.Deck
+import org.pocketlibre.android.ui.common.Hairline
+import org.pocketlibre.android.ui.common.Icons
+import org.pocketlibre.android.ui.common.Notice
+import org.pocketlibre.android.ui.common.ProgressLine
+import org.pocketlibre.android.ui.common.QuietButton
+import org.pocketlibre.android.ui.common.SecondaryButton
+import org.pocketlibre.android.ui.common.ToolButton
+import org.pocketlibre.android.ui.common.TopBar
+import org.pocketlibre.android.ui.tasks.AddTask
+import org.pocketlibre.android.ui.tasks.TaskActions
+import org.pocketlibre.android.ui.tasks.TaskItem
+import org.pocketlibre.android.ui.tasks.TaskRow
+import org.pocketlibre.android.ui.theme.Pocket
+import org.pocketlibre.android.ui.theme.Type
+import org.pocketlibre.core.text.Clock
+
+@Immutable data class Line(val id: String, val startMs: Long, val endMs: Long, val text: String, val speakerId: String?)
+
+@Immutable
+data class Paragraph(
+    val key: String,
+    val speakerId: String?,
+    val speaker: String?,
+    val voice: Int,
+    /** False where the same person simply goes on. */
+    val opensTurn: Boolean,
+    val overlap: Boolean,
+    val lines: List<Line>,
+) {
+    val startMs: Long get() = lines.first().startMs
+    val endMs: Long get() = lines.last().endMs
+}
+
+@Immutable data class Voice(val id: String, val name: String, val named: Boolean, val color: Int)
+@Immutable data class Mark(val id: String, val timeMs: Long, val label: String)
+@Immutable data class SummaryView(val recap: String, val sections: List<Pair<String, List<SummaryEntry>>>, val model: String, val outdated: Boolean)
+@Immutable data class SummaryEntry(val text: String, val timeMs: Long?, val segmentId: String?, val action: Boolean, val taken: Boolean)
+
+@Immutable
+data class Work(val id: String, val text: String, val progress: Float?, val failed: Boolean = false, val stoppable: Boolean = true)
+
+@Immutable
+data class DetailState(
+    val id: String = "",
+    val title: String = "",
+    val meta: String = "",
+    val durationMs: Long = 0,
+    val note: String = "",
+    val paragraphs: List<Paragraph> = emptyList(),
+    val voices: List<Voice> = emptyList(),
+    val marks: List<Mark> = emptyList(),
+    val tasks: List<TaskItem> = emptyList(),
+    val summary: SummaryView? = null,
+    val summarizing: Pair<Int, Int>? = null,
+    val summaryProblem: String? = null,
+    val work: Work? = null,
+    val silent: Boolean = false,
+    val complete: Boolean = false,
+    val local: Boolean = false,
+    val language: String = "",
+    val conflicts: Int = 0,
+    val startOnNotes: Boolean = false,
+)
+
+interface DetailActions : TaskActions {
+    fun back() {}
+    fun rename(title: String) {}
+    fun setNote(text: String) {}
+    fun toggle() {}
+    fun seek(ms: Long, play: Boolean) {}
+    fun skip(ms: Long) {}
+    fun setSpeed(speed: Float) {}
+    fun mark(ms: Long) {}
+    fun editMark(mark: Mark) {}
+    fun editLine(line: Line) {}
+    fun editVoice(voiceId: String) {}
+    fun export() {}
+    fun ask() {}
+    fun summarize() {}
+    fun stopSummary() {}
+    fun dismissSummaryProblem() {}
+    fun take(entry: SummaryEntry) {}
+    fun transcribe() {}
+    fun identifySpeakers() {}
+    fun stopWork(id: String) {}
+    fun retryWork(id: String) {}
+    fun chooseLanguage() {}
+    fun setLocal(on: Boolean) {}
+    fun delete() {}
+    fun resolveConflicts() {}
+}
+
+@Composable
+fun DetailScreen(state: DetailState, playback: State<PlaybackState>, peaks: ByteArray?, actions: DetailActions, openAt: Long? = null) {
+    val c = Pocket.colors
+    var tab by rememberSaveable(state.id) { mutableIntStateOf(if (openAt == null && state.startOnNotes) 0 else 1) }
+    val notes = rememberLazyListState()
+    val transcript = rememberLazyListState()
+    val mine by remember(state.id) { derivedStateOf { playback.value.recordingId == state.id } }
+    var parked by rememberSaveable(state.id) { mutableStateOf(openAt ?: 0L) }
+    val position by remember(state.id) { derivedStateOf { if (playback.value.recordingId == state.id) playback.value.positionMs else parked } }
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
+    LaunchedEffect(openAt, state.paragraphs.isNotEmpty()) {
+        if (openAt != null && state.paragraphs.isNotEmpty()) {
+            val at = state.paragraphs.indexOfLast { it.startMs <= openAt }.coerceAtLeast(0)
+            transcript.scrollToItem(at + HEADERS, -160)
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        TopBar(actions::back) {
+            if (state.paragraphs.isNotEmpty()) ToolButton(Icons.Ask, "Ask about this recording", actions::ask)
+            ToolButton(Icons.Share, "Export", actions::export)
+            Menu(state, actions)
+        }
+        Box(Modifier.weight(1f)) {
+            when (tab) {
+                0 -> Notes(state, notes, actions, { Header(state, tab, { tab = it }, actions) })
+                else -> Transcript(state, transcript, { position }, { mine && playback.value.playing }, actions, { Header(state, tab, { tab = it }, actions) })
+            }
+        }
+        // The keyboard needs the room more than the player does.
+        if (!typing) {
+            Deck(
+                peaks, mine && playback.value.playing, position, state.durationMs, playback.value.speed, state.marks.map { it.timeMs },
+                onToggle = actions::toggle,
+                onSeek = { parked = it; actions.seek(it, false) },
+                onSkip = { if (mine) actions.skip(it) else (parked + it).coerceIn(0, state.durationMs).let { t -> parked = t; actions.seek(t, false) } },
+                onSpeed = actions::setSpeed,
+                onMark = { actions.mark(position) },
+                problem = if (mine && playback.value.error) "This recording can't be played. You can still export the file." else null,
+            )
+        }
+    }
+}
+
+/** Title, status and tabs: the first items of both lists. */
+private const val HEADERS = 1
+
+@Composable
+private fun Header(state: DetailState, tab: Int, onTab: (Int) -> Unit, actions: DetailActions) {
+    val c = Pocket.colors
+    Column {
+        TitleField(state.title, actions::rename)
+        Row(Modifier.padding(horizontal = Pocket.margin).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (state.local) {
+                Icon(Icons.Lock, "Stays on this phone", Modifier.size(14.dp), tint = c.quiet)
+                Spacer(Modifier.width(5.dp))
+            }
+            Text(state.meta, style = Type.meta, color = c.quiet)
+        }
+        if (state.conflicts > 0) {
+            Notice(
+                "This was changed on your phone and on your Mac at the same time. Both versions are kept.",
+                Modifier.padding(horizontal = Pocket.margin).padding(top = 12.dp), "Choose", onAction = actions::resolveConflicts,
+            )
+        }
+        state.work?.let { WorkLine(it, actions) }
+        Row(Modifier.padding(start = 8.dp, top = 12.dp)) {
+            Tab("Notes", tab == 0) { onTab(0) }
+            Tab("Transcript", tab == 1) { onTab(1) }
+        }
+        Hairline()
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun Tab(text: String, on: Boolean, onClick: () -> Unit) {
+    val c = Pocket.colors
+    Column(
+        Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).clickable(role = Role.Tab, onClick = onClick)
+            .semantics { this[androidx.compose.ui.semantics.SemanticsProperties.Selected] = on }.width(androidx.compose.foundation.layout.IntrinsicSize.Max).heightIn(min = 48.dp).padding(horizontal = 12.dp),
+        verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(text, Modifier.padding(bottom = 11.dp), style = Type.label, color = if (on) c.ink else c.quiet)
+        Box(Modifier.fillMaxWidth().height(2.dp).background(if (on) c.action else androidx.compose.ui.graphics.Color.Transparent, CircleShape))
+    }
+}
+
+@Composable
+private fun TitleField(title: String, onRename: (String) -> Unit) {
+    val c = Pocket.colors
+    var text by rememberSaveable(title) { mutableStateOf(title) }
+    var focused by remember { mutableStateOf(false) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    BasicTextField(
+        text, { text = it.replace("\n", "") },
+        Modifier.fillMaxWidth().padding(horizontal = Pocket.margin).onFocusChanged {
+            if (focused && !it.isFocused && text != title) onRename(text)
+            focused = it.isFocused
+        }.semantics { contentDescription = "Title"; heading() },
+        textStyle = Type.screen.copy(color = c.ink), cursorBrush = SolidColor(c.action),
+        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { focus.clearFocus() }), maxLines = 4,
+    )
+}
+
+@Composable
+private fun WorkLine(work: Work, actions: DetailActions) {
+    val c = Pocket.colors
+    if (work.failed) {
+        Notice(work.text, Modifier.padding(horizontal = Pocket.margin).padding(top = 12.dp), "Try again", onAction = { actions.retryWork(work.id) }, onDismiss = { actions.stopWork(work.id) })
+        return
+    }
+    Column(Modifier.padding(horizontal = Pocket.margin).padding(top = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val percent = work.progress?.let { " · ${(it * 100).toInt()}%" }.orEmpty()
+            Text(work.text + percent, Modifier.weight(1f).padding(vertical = 12.dp), style = Type.label, color = c.action)
+            if (work.stoppable) QuietButton("Stop", { actions.stopWork(work.id) }, color = c.quiet)
+        }
+        ProgressLine(work.progress)
+    }
+}
+
+@Composable
+private fun Menu(state: DetailState, actions: DetailActions) {
+    val c = Pocket.colors
+    var open by remember { mutableStateOf(false) }
+    @Composable fun entry(text: String, color: androidx.compose.ui.graphics.Color = c.ink, detail: String? = null, action: () -> Unit) = DropdownMenuItem(
+        {
+            Column(Modifier.padding(vertical = if (detail != null) 8.dp else 0.dp)) {
+                Text(text, style = Type.body, color = color)
+                if (detail != null) Text(detail, style = Type.meta, color = c.quiet)
+            }
+        },
+        { open = false; action() },
+    )
+    Box {
+        ToolButton(Icons.More, "More", { open = true })
+        DropdownMenu(open, { open = false }, containerColor = c.key) {
+            entry(if (state.complete) "Transcribe again" else "Transcribe", action = actions::transcribe)
+            if (state.paragraphs.isNotEmpty()) entry(if (state.voices.isEmpty()) "Tell speakers apart" else "Tell speakers apart again", action = actions::identifySpeakers)
+            entry("Language", detail = state.language, action = actions::chooseLanguage)
+            entry(if (state.local) "Allow Claude for this one" else "Never send to Claude", action = { actions.setLocal(!state.local) })
+            entry("Delete", c.danger, action = actions::delete)
+        }
+    }
+}
+
+// ---- Notes ----
+
+@Composable
+private fun Notes(state: DetailState, list: LazyListState, actions: DetailActions, header: @Composable () -> Unit) {
+    val c = Pocket.colors
+    var editing by remember { mutableStateOf<TaskItem?>(null) }
+    LazyColumn(Modifier.fillMaxSize().imePadding(), list, PaddingValues(bottom = 32.dp)) {
+        item("header") { header() }
+        item("note") { NoteField(state.id, state.note, actions::setNote) }
+        item("tasks title") { Label("Tasks") }
+        itemsIndexed(state.tasks, { _, t -> t.id }) { _, t -> TaskRow(t, actions, { editing = t }, Modifier.animateItem()) }
+        item("add task") { AddTask(actions::add, Modifier.padding(horizontal = Pocket.margin)) }
+        if (state.marks.isNotEmpty()) {
+            item("marks title") { Label("Marked moments") }
+            itemsIndexed(state.marks, { _, m -> m.id }) { _, m ->
+                Row(Modifier.animateItem().fillMaxWidth().heightIn(min = 48.dp).padding(start = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    QuietButton(Clock.short(m.timeMs), { actions.seek(m.timeMs, true) })
+                    Text(
+                        m.label.ifEmpty { "Add a word or two" }, Modifier.weight(1f).clickable(onClickLabel = "Edit") { actions.editMark(m) }.padding(vertical = 12.dp),
+                        style = Type.body, color = if (m.label.isEmpty()) c.quiet else c.ink,
+                    )
+                }
+            }
+        }
+        if (state.paragraphs.isNotEmpty() || state.summary != null) {
+            item("summary") { SummaryBlock(state, actions) }
+        }
+    }
+    editing?.let { task ->
+        org.pocketlibre.android.ui.common.Sheet({ editing = null }, "Task") {
+            org.pocketlibre.android.ui.tasks.EditTask(task.text, { actions.edit(task.id, it); editing = null }, { actions.delete(task.id); editing = null })
+        }
+    }
+}
+
+@Composable
+private fun Label(text: String) = Text(
+    text, Modifier.padding(horizontal = Pocket.margin).padding(top = 28.dp, bottom = 4.dp).semantics { heading() }, style = Type.section, color = Pocket.colors.quiet,
+)
+
+@Composable
+private fun NoteField(id: String, note: String, onChange: (String) -> Unit) {
+    val c = Pocket.colors
+    var text by rememberSaveable(id) { mutableStateOf(note) }
+    var focused by remember { mutableStateOf(false) }
+    // A change from the Mac shows up here, unless someone is typing.
+    LaunchedEffect(note) { if (!focused && note != text) text = note }
+    BasicTextField(
+        text, { text = it; onChange(it) },
+        Modifier.fillMaxWidth().padding(horizontal = Pocket.margin).heightIn(min = 104.dp).padding(vertical = 10.dp)
+            .onFocusChanged { focused = it.isFocused }.semantics { contentDescription = "Your notes" },
+        textStyle = Type.body.copy(color = c.ink), cursorBrush = SolidColor(c.action), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
+        decorationBox = { inner ->
+            Box {
+                if (text.isEmpty()) Text("Write a note", style = Type.body, color = c.quiet)
+                inner()
+            }
+        },
+    )
+}
+
+@Composable
+private fun SummaryBlock(state: DetailState, actions: DetailActions) {
+    val c = Pocket.colors
+    Column(Modifier.padding(top = 32.dp)) {
+        Hairline(Modifier.padding(horizontal = Pocket.margin))
+        val s = state.summary
+        if (state.summarizing != null) {
+            val (step, steps) = state.summarizing
+            Row(Modifier.padding(start = Pocket.margin, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (steps > 1) "Claude is reading, part ${(step + 1).coerceAtMost(steps)} of $steps" else "Claude is reading the transcript", Modifier.weight(1f), style = Type.label, color = c.action)
+                QuietButton("Stop", actions::stopSummary, color = c.quiet)
+            }
+        } else if (state.summaryProblem != null) {
+            Notice(state.summaryProblem, Modifier.padding(horizontal = Pocket.margin, vertical = 16.dp), "Try again", onAction = actions::summarize, onDismiss = actions::dismissSummaryProblem)
+        } else if (s == null) {
+            SecondaryButton("Summarise with Claude", actions::summarize, Modifier.padding(horizontal = Pocket.margin).padding(top = 20.dp).fillMaxWidth(), enabled = !state.local)
+            Text(
+                if (state.local) "Off, because this recording never goes to Claude." else "Optional. You'll see what is sent before anything leaves your phone.",
+                Modifier.padding(horizontal = Pocket.margin).padding(top = 10.dp), style = Type.meta, color = c.quiet,
+            )
+        }
+        if (s != null) {
+            Label("Summary by Claude")
+            if (s.outdated) Text("Written from an earlier transcript.", Modifier.padding(horizontal = Pocket.margin).padding(bottom = 6.dp), style = Type.meta, color = c.amber)
+            Text(s.recap, Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
+            s.sections.forEach { (title, entries) ->
+                Label(title)
+                entries.forEach { e ->
+                    Row(Modifier.fillMaxWidth().padding(start = Pocket.margin, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                            Text(e.text, style = Type.body, color = c.ink)
+                            if (e.timeMs != null) Text("Listen at ${Clock.short(e.timeMs)}", Modifier.clickable { actions.seek(e.timeMs, true) }.padding(vertical = 4.dp), style = Type.meta, color = c.action)
+                        }
+                        if (e.action) {
+                            if (e.taken) Icon(Icons.Check, "Added to tasks", Modifier.padding(12.dp), tint = c.quiet) else ToolButton(Icons.Plus, "Add to tasks", { actions.take(e) }, tint = c.action)
+                        }
+                    }
+                }
+            }
+            if (state.summarizing == null && !state.local) QuietButton("Write it again", actions::summarize, Modifier.padding(start = 8.dp, top = 8.dp))
+        }
+    }
+}
+
+// ---- Transcript ----
+
+@Composable
+private fun Transcript(state: DetailState, list: LazyListState, position: () -> Long, playing: () -> Boolean, actions: DetailActions, header: @Composable () -> Unit) {
+    val c = Pocket.colors
+    val scope = rememberCoroutineScope()
+    val paragraphs by rememberUpdatedState(state.paragraphs)
+    val current by remember { derivedStateOf { position().let { t -> paragraphs.indexOfLast { it.startMs <= t + 60 } } } }
+    var following by rememberSaveable { mutableStateOf(true) }
+    // Reading somewhere else takes the page out of the player's hands.
+    LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) following = false } }
+    val calm = Pocket.still
+    suspend fun show(index: Int) {
+        val visible = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index + HEADERS }
+        val height = list.layoutInfo.viewportEndOffset
+        if (visible != null && visible.offset >= 0 && visible.offset + visible.size <= height * 0.85f) return
+        if (calm) list.scrollToItem(index + HEADERS, -height / 4) else list.animateScrollToItem(index + HEADERS, -height / 4)
+    }
+    LaunchedEffect(current, following) { if (following && playing() && current >= 0) show(current) }
+
+    Box {
+        LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 40.dp)) {
+            item("header") { header() }
+            if (state.paragraphs.isEmpty()) item("empty") { NoTranscript(state, actions) }
+            itemsIndexed(state.paragraphs, { _, p -> p.key }, { _, _ -> "p" }) { i, p ->
+                val now by remember(p) { derivedStateOf { if (current != i || !(playing() || position() > 0)) null else p.lines.lastOrNull { it.startMs <= position() + 60 }?.id } }
+                ParagraphView(p, i, now, actions) { following = true }
+            }
+        }
+        AnimatedVisibility(!following && playing(), Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp), enter = fadeIn(), exit = fadeOut()) {
+            Row(
+                Modifier.clip(CircleShape).background(c.ink).clickable(role = Role.Button) { following = true; scope.launch { if (current >= 0) show(current) } }.heightIn(min = 48.dp).padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) { Text("Follow playback", style = Type.label, color = c.paper) }
+        }
+    }
+}
+
+@Composable
+private fun NoTranscript(state: DetailState, actions: DetailActions) {
+    val c = Pocket.colors
+    Column(Modifier.padding(horizontal = Pocket.margin, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        when {
+            state.silent -> Text("Nobody speaks in this recording, so there's nothing to read. You can still listen to it.", style = Type.body, color = c.quiet)
+            state.work != null && !state.work.failed -> Text("The words appear here as they're written down. You can already listen, take notes, or leave this screen.", style = Type.body, color = c.quiet)
+            state.work?.failed == true -> Unit
+            else -> {
+                Text("There's no transcript yet. It's made on this phone; nothing is sent anywhere.", style = Type.body, color = c.quiet)
+                SecondaryButton("Transcribe", actions::transcribe, Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun ParagraphView(p: Paragraph, index: Int, now: String?, actions: DetailActions, onJump: () -> Unit) {
+    val c = Pocket.colors
+    val haptics = LocalHapticFeedback.current
+    val voice = c.voices[p.voice.mod(c.voices.size)]
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val starts = remember(p) { p.lines.runningFold(0) { at, l -> at + l.text.length + 1 } }
+    val text = buildAnnotatedString {
+        p.lines.forEachIndexed { i, l ->
+            if (i > 0) append(" ")
+            if (l.id == now) withStyle(SpanStyle(color = c.ink, background = if (c.dark) c.tint else c.tint)) { append(l.text) } else append(l.text)
+        }
+    }
+    fun lineAt(offset: Int) = p.lines[(starts.indexOfLast { it <= offset }).coerceIn(0, p.lines.lastIndex)]
+    Column(Modifier.fillMaxWidth().padding(start = Pocket.margin, end = Pocket.margin, top = if (p.opensTurn && index > 0) 18.dp else 4.dp)) {
+        if (p.opensTurn) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (p.speakerId != null) {
+                    Row(
+                        Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Rename") { actions.editVoice(p.speakerId) }.heightIn(min = 40.dp).padding(end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(9.dp).background(voice, CircleShape))
+                        Text(p.speaker.orEmpty(), Modifier.padding(start = 9.dp), style = Type.label, color = voice)
+                    }
+                }
+                TimeButton(p, actions, onJump)
+                if (p.overlap) Text("talking at once", Modifier.padding(start = 4.dp), style = Type.meta, color = c.quiet)
+            }
+        } else {
+            TimeButton(p, actions, onJump)
+        }
+        Text(
+            text,
+            Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                .pointerInput(p) {
+                    detectTapGestures(
+                        onLongPress = { at ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            layout?.let { actions.editLine(lineAt(it.getOffsetForPosition(at))) }
+                        },
+                        onTap = { at -> layout?.let { onJump(); actions.seek(lineAt(it.getOffsetForPosition(at)).startMs, true) } },
+                    )
+                }
+                .semantics {
+                    onClick("Listen from here") { actions.seek(p.startMs, true); true }
+                    customActions = p.lines.map { l -> CustomAccessibilityAction("Correct: ${l.text.take(40)}") { actions.editLine(l); true } }
+                },
+            style = Type.body, color = c.ink, onTextLayout = { layout = it },
+        )
+    }
+}
+
+@Composable
+private fun TimeButton(p: Paragraph, actions: DetailActions, onJump: () -> Unit) = Box(
+    Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Listen from here") { onJump(); actions.seek(p.startMs, true) }.heightIn(min = if (p.opensTurn) 40.dp else 32.dp).padding(end = 12.dp),
+    contentAlignment = Alignment.CenterStart,
+) { Text(Clock.short(p.startMs), style = Type.meta, color = Pocket.colors.quiet) }

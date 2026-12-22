@@ -268,6 +268,33 @@ Java_org_pocketlibre_android_asr_WhisperNative_transcribe(
     return result;
 }
 
+// Language probabilities for up to 30 s of speech, in the order of languageCodes().
+JNIEXPORT jfloatArray JNICALL
+Java_org_pocketlibre_android_asr_WhisperNative_languages(JNIEnv * env, jclass, jlong handle, jfloatArray pcm, jint threads) {
+    auto * session = reinterpret_cast<Session *>(handle);
+    if (session == nullptr) return nullptr;
+    const jsize n = env->GetArrayLength(pcm);
+    std::vector<float> samples(static_cast<size_t>(n));
+    env->GetFloatArrayRegion(pcm, 0, n, samples.data());
+    if (samples.size() < 17600) samples.resize(17600, 0.0f);
+    if (whisper_pcm_to_mel(session->ctx, samples.data(), static_cast<int>(samples.size()), threads) != 0) return nullptr;
+    std::vector<float> probs(static_cast<size_t>(whisper_lang_max_id() + 1), 0.0f);
+    if (whisper_lang_auto_detect(session->ctx, 0, threads, probs.data()) < 0) return nullptr;
+    jfloatArray result = env->NewFloatArray(static_cast<jsize>(probs.size()));
+    if (result != nullptr) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(probs.size()), probs.data());
+    return result;
+}
+
+JNIEXPORT jstring JNICALL
+Java_org_pocketlibre_android_asr_WhisperNative_languageCodes(JNIEnv * env, jclass) {
+    std::string out;
+    for (int i = 0; i <= whisper_lang_max_id(); ++i) {
+        if (i > 0) out += ",";
+        out += whisper_lang_str(i);
+    }
+    return env->NewStringUTF(out.c_str());
+}
+
 JNIEXPORT jlong JNICALL
 Java_org_pocketlibre_android_asr_WhisperNative_openVad(JNIEnv * env, jclass, jobject assets, jstring name) {
     if (ggml_backend_dev_count() == 0) return 0;
