@@ -1,0 +1,96 @@
+package org.pocketlibre.android.ui
+
+import org.pocketlibre.android.ui.ask.AskState
+import org.pocketlibre.android.ui.ask.Bubble
+import org.pocketlibre.android.ui.ask.Cite
+import org.pocketlibre.android.ui.detail.DetailState
+import org.pocketlibre.android.ui.detail.Line
+import org.pocketlibre.android.ui.detail.Mark
+import org.pocketlibre.android.ui.detail.Paragraph
+import org.pocketlibre.android.ui.detail.SummaryEntry
+import org.pocketlibre.android.ui.detail.SummaryView
+import org.pocketlibre.android.ui.detail.Voice
+import org.pocketlibre.android.ui.library.Activity
+import org.pocketlibre.android.ui.library.LibraryState
+import org.pocketlibre.android.ui.library.LineKind
+import org.pocketlibre.android.ui.library.RecordingRow
+import org.pocketlibre.android.ui.search.Hit
+import org.pocketlibre.android.ui.search.Result
+import org.pocketlibre.android.ui.search.SearchState
+import org.pocketlibre.android.ui.tasks.TaskItem
+import kotlin.math.abs
+import kotlin.math.sin
+
+/** Invented conversations, for pictures in tests only. */
+object Samples {
+    val library = LibraryState(
+        groups = listOf(
+            "Today" to listOf(
+                RecordingRow("1", "Kitchen plans with Marta", "14:32 · 32 min", "The oak for the worktop arrives on the ninth, so the fitting moves to the week after."),
+                RecordingRow("2", "Tuesday 11:05", "11:05 · 8 min", "Transcribing", LineKind.WORKING, 0.42f),
+            ),
+            "Yesterday" to listOf(
+                RecordingRow("3", "Gespräch mit der Gärtnerei", "16:10 · 1 h 04 min", "Die Hecke braucht vor allem im ersten Sommer viel Wasser.", playing = true),
+                RecordingRow("4", "Doctor, follow-up", "09:20 · 14 min", "Take the tablets with food, and come back in six weeks.", local = true),
+            ),
+            "12 December" to listOf(
+                RecordingRow("5", "Chiamata con il falegname", "18:45 · 21 min", "Il tavolo è pronto, manca soltanto la vernice."),
+                RecordingRow("6", "Saturday 10:12", "10:12 · 48 sec", "No speech in this one", LineKind.QUIET),
+                RecordingRow("7", "Book club", "20:00 · 1 h 32 min", "There isn't enough free space on this phone.", LineKind.PROBLEM),
+            ),
+        ),
+        paired = true,
+    )
+    val fetching = library.copy(activity = Activity("Fetching recording 2 of 3", 0.61f))
+
+    private fun p(key: String, voice: Int, name: String, at: Long, vararg lines: String, opens: Boolean = true): Paragraph {
+        var t = at
+        return Paragraph(key, "v$voice", name, voice, opens, false, lines.mapIndexed { i, s -> Line("$key$i", t, t + 5_000, s, "v$voice").also { t += 5_200 } })
+    }
+
+    val voices = listOf(Voice("v0", "Marta", true, 0), Voice("v1", "Speaker 2", false, 1))
+    val paragraphs = listOf(
+        p("a", 0, "Marta", 2_000, "So the oak for the worktop arrives on the ninth.", "That means we can't fit it before the week after, and I'd rather not rush it."),
+        p("b", 1, "Speaker 2", 21_000, "That's fine with us.", "We are away until the fourteenth anyway.", "Could you tell me by Friday what the taps will cost?"),
+        p("c", 0, "Marta", 48_000, "Yes, I'll send you the price by Friday.", "And have a think about the handles, brass or steel. Brass gets darker with time, which I like, but not everybody does."),
+        p("d", 1, "Speaker 2", 83_000, "Brass, I think. It goes with the lamp.", "Let me ask Paul first, though."),
+        p("e", 0, "Marta", 104_000, "Take your time. We only have to order them at the end of the month."),
+    )
+    val tasks = listOf(
+        TaskItem("t1", "Ask Paul about the brass handles", false, "Listen at 1:28", "1", 88_000),
+        TaskItem("t2", "Measure the window side again", true, null, "1", null),
+    )
+    val detail = DetailState(
+        id = "1", title = "Kitchen plans with Marta", meta = "22 December 2026, 14:32 · 32 min", durationMs = 1_931_000, positionMs = 52_000,
+        note = "Fitting in the week of the 14th.\nBring the sample of the floor tile next time.",
+        paragraphs = paragraphs, voices = voices, marks = listOf(Mark("m1", 48_000, "Price for the taps"), Mark("m2", 932_000, "")), tasks = tasks,
+        complete = true, language = "English", startOnNotes = true,
+    )
+    val summarized = detail.copy(
+        summary = SummaryView(
+            "Marta and the customer agreed to fit the worktop in the week after the oak arrives. The choice of handles is still open.",
+            listOf(
+                "Decisions" to listOf(SummaryEntry("The worktop is fitted after the fourteenth.", 2_000, "a0", false, false)),
+                "Suggested tasks" to listOf(SummaryEntry("Send the price of the taps by Friday", 48_000, "c0", true, false), SummaryEntry("Ask Paul about the brass handles", 83_000, "d0", true, true)),
+            ),
+            "claude-sonnet-5-5", true,
+        ),
+    )
+    val peaks = ByteArray(1500) { i -> ((abs(sin(i * 0.031)) * 0.55 + abs(sin(i * 0.37)) * 0.45) * (if ((i / 90) % 4 == 3) 0.12 else 1.0) * 220).toInt().toByte() }
+
+    val asked = AskState(
+        about = "About “Kitchen plans with Marta”",
+        bubbles = listOf(
+            Bubble("1", true, "What did we agree about the deadline?"),
+            Bubble("2", false, "The worktop is fitted in the week after the oak arrives on the ninth [s1, s2]. Marta sends the price of the taps by Friday [s6].\n\nNothing was fixed for the handles; they only have to be ordered at the end of the month [s10].",
+                mapOf("s1" to Cite("1", 2_000, null), "s2" to Cite("1", 7_200, null), "s6" to Cite("1", 48_000, null), "s10" to Cite("1", 104_000, null))),
+        ),
+    )
+    val found = SearchState(
+        "bras",
+        listOf(
+            Result("1", "Kitchen plans with Marta", "Today, 14:32", listOf(Hit(null, "Task", "Ask Paul about the \u0001brass\u0002 handles"), Hit(53_200, null, "And have a think about the handles, \u0001brass\u0002 or steel. \u0001Brass\u0002 gets darker with time"), Hit(83_000, null, "\u0001Brass\u0002, I think. It goes with the lamp."))),
+            Result("9", "Flea market", "3 December, 10:40", listOf(Hit(612_000, null, "two \u0001brass\u0002 candle holders for fifteen"))),
+        ),
+    )
+}
