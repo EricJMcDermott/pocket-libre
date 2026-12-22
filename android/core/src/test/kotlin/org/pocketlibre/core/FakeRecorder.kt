@@ -1,0 +1,96 @@
+package org.pocketlibre.core
+
+import kotlinx.coroutines.channels.Channel
+import org.pocketlibre.core.protocol.LinkEvent
+import org.pocketlibre.core.protocol.Pocket
+import org.pocketlibre.core.protocol.PocketLink
+
+/** Behaves like the recorder in PROTOCOL.md, quirks included. */
+class FakeRecorder(
+    val files: Map<Pair<String, String>, Pair<Int, ByteArray>> = emptyMap(),
+    var boundKey: String? = null,
+    val firmware: String = "1.8.9",
+    val wifiFirmware: String = "V9",
+    override val maxPayload: Int = 244,
+) : PocketLink {
+    override val events = Channel<LinkEvent>(Channel.UNLIMITED)
+    override var connected = true
+    val commands = mutableListOf<String>()
+    var audioOn = false
+
+    /** Firmware 1.8.9 sends the short last packet of each block twice. */
+    var duplicateTails = false
+    var dropAudioAfter = Int.MAX_VALUE
+    var disconnectAfter = Int.MAX_VALUE
+    var omitListEnd = 0
+    var omitDirsSum = false
+    var joinNotifications = false
+    var onWifi: (String) -> Unit = {}
+    var pendingFile: ByteArray? = null
+
+    fun reply(text: String) { events.trySend(LinkEvent.Reply("MCU&$text".toByteArray())) }
+
+    override suspend fun write(payload: ByteArray) {
+        val c = String(payload).removePrefix("APP&").also(commands::add)
+        when {
+            c.startsWith("SK&") -> {
+                val key = c.removePrefix("SK&")
+                if (boundKey == null) boundKey = key
+                if (key == boundKey) {
+                    if (joinNotifications) events.trySend(LinkEvent.Reply("MCU&SK&OK&0MCU&BLE&30".toByteArray())) else reply("SK&OK&0")
+                } else reply("SK&ERR")
+            }
+            c == "BAT" -> reply("BAT&78")
+            c == "FW" -> reply("FW&$firmware")
+            c == "WF" -> reply("WF&$wifiFirmware")
+            c == "SPACE" -> reply("SPA&52000&59000")
+            c == "MAC" -> reply("MAC&AABBCCDDEEFF")
+            c == "STE" -> reply("STE&0")
+            c.startsWith("T&") -> reply("T&OK")
+            c == "LIST_DIRS" -> {
+                val dates = files.keys.map { it.first }.distinct()
+                dates.forEach { reply("DIRS&$it") }
+                if (!omitDirsSum) reply("DIRS_SUM&${dates.size}")
+            }
+            c.startsWith("LIST&") -> {
+                val of = files.filterKeys { it.first == c.removePrefix("LIST&") }
+                of.forEach { (k, v) -> reply("F&${k.first}&${k.second}&${v.first}") }
+                if (omitListEnd > 0) omitListEnd-- else reply("LIST&${of.size}")
+            }
+            c == "U&WIFI" || c.startsWith("WIFI") || c == "WPING" -> onWifi(c)
+            c.startsWith("U&") -> {
+                val (date, name) = c.removePrefix("U&").split("&")
+                val data = files.getValue(date to name).second
+                reply("U&${data.size}")
+                pendingFile = data
+                if (audioOn && onWifiIdle) stream(data)
+            }
+        }
+    }
+
+    var onWifiIdle = true
+
+    private fun stream(data: ByteArray) {
+        var sent = 0
+        for (block in data.asList().chunked(Pocket.BLE_BLOCK_SIZE)) {
+            val packets = block.chunked(maxPayload).map { it.toByteArray() }
+            packets.forEachIndexed { i, p ->
+                if (sent >= disconnectAfter) {
+                    connected = false
+                    events.trySend(LinkEvent.Disconnected("gone"))
+                    return
+                }
+                if (sent < dropAudioAfter) events.trySend(LinkEvent.Audio(p))
+                sent += p.size
+                if (duplicateTails && i == packets.lastIndex && p.size < maxPayload && block.size == Pocket.BLE_BLOCK_SIZE) {
+                    events.trySend(LinkEvent.Audio(p))
+                }
+            }
+        }
+        if (dropAudioAfter == Int.MAX_VALUE) reply("OFF")
+    }
+
+    override suspend fun subscribeAudio() { audioOn = true }
+    override suspend fun unsubscribeAudio() { audioOn = false }
+    override suspend fun close() { connected = false; events.close() }
+}
