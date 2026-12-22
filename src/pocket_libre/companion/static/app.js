@@ -62,7 +62,7 @@ async function save(ops) {
     if (results.some((r) => r.status === "conflict")) toast("The phone changed this too. Both versions are kept.");
     return results;
   } catch {
-    toast("Not saved. Is Pocket Libre still running?");
+    toast("Not saved. Is Pochette still running?");
     return null;
   }
 }
@@ -268,7 +268,7 @@ $("tasks").addEventListener("click", () => { view = { page: "tasks" }; refresh(t
 function renderEmpty() {
   main.replaceChildren(h("div", { class: "empty" }, h("img", { src: "/icon.svg", alt: "" }),
     phones.length || library.length
-      ? [h("h1", {}, library.length ? "Choose a recording" : "Waiting for your phone"), h("p", {}, library.length ? "Everything you change here is on your phone moments later." : "Open Pocket Libre on the phone, on the same WiFi. Your notes appear here by themselves.")]
+      ? [h("h1", {}, library.length ? "Choose a recording" : "Waiting for your phone"), h("p", {}, library.length ? "Everything you change here is on your phone moments later." : "Open Pochette on the phone, on the same WiFi. Your notes appear here by themselves.")]
       : [h("h1", {}, "Your notes, on this Mac"), h("p", {}, "Connect your phone and your recordings appear here. They go straight from one to the other, over your own WiFi."), h("button", { class: "main", onclick: connect }, "Connect a phone")]));
 }
 
@@ -292,7 +292,7 @@ async function connect() {
     if (v.state === "open") {
       fill(dialog, h("h1", {}, "Connect a phone"),
         v.address ? [
-          h("p", {}, "On the phone, open Pocket Libre, then Settings, “Your Mac” and “Scan the code”."),
+          h("p", {}, "On the phone, open Pochette, then Settings, “Your Mac” and “Scan the code”."),
           h("img", { class: "qr", alt: "Code to scan with the phone", src: "/api/qr?" + Date.now() }),
           h("p", { class: "meta" }, "Can't scan? Choose “Type it in instead” on the phone:"),
           h("div", { class: "typed" }, h("span", { class: "meta" }, "Address"), h("code", {}, v.address), h("span", { class: "meta" }, "Code"), h("code", {}, v.code)),
@@ -326,12 +326,12 @@ $("phone").addEventListener("click", () => {
     h("div", { class: "buttons" }, h("button", { class: "main", onclick: () => dialog.close() }, "Done"), h("button", { onclick: connect }, "Connect another")));
 });
 
-$("quit").addEventListener("click", () => ask(h("h1", {}, "Quit Pocket Libre?"), h("p", {}, "Your notes stay on this Mac. The phone catches up when you start it again."),
+$("quit").addEventListener("click", () => ask(h("h1", {}, "Quit Pochette?"), h("p", {}, "Your notes stay on this Mac. The phone catches up when you start it again."),
   h("div", { class: "buttons" }, h("button", { class: "main", onclick: async () => {
     stopped = true;
     await api("quit", {}).catch(() => {});
     dialog.close();
-    document.body.replaceChildren(h("main", { style: "grid-column:1/-1" }, h("div", { class: "empty" }, h("h1", {}, "Pocket Libre has quit"), h("p", {}, "You can close this window."))));
+    document.body.replaceChildren(h("main", { style: "grid-column:1/-1" }, h("div", { class: "empty" }, h("h1", {}, "Pochette has quit"), h("p", {}, "You can close this window."))));
   } }, "Quit"), h("button", { onclick: () => dialog.close() }, "Cancel"))));
 
 // -- Staying current --
@@ -370,13 +370,13 @@ async function live() {
       if (moved && found) search();
     } catch (e) {
       if (e.status === 401) return locked();
-      if (++failed === 2) toast("Pocket Libre isn't running. Start it again to go on.");
+      if (++failed === 2) toast("Pochette isn't running. Start it again to go on.");
       await new Promise((r) => setTimeout(r, 2000));
     }
   }
 }
 function locked() {
-  document.body.replaceChildren(h("main", { style: "grid-column:1/-1" }, h("div", { class: "empty" }, h("img", { src: "/icon.svg", alt: "" }), h("h1", {}, "Open Pocket Libre from your Mac"), h("p", {}, "To protect your notes, this page only opens from the Pocket Libre icon."))));
+  document.body.replaceChildren(h("main", { style: "grid-column:1/-1" }, h("div", { class: "empty" }, h("img", { src: "/icon.svg", alt: "" }), h("h1", {}, "Open Pochette from your Mac"), h("p", {}, "To protect your notes, this page only opens from the Pochette icon."))));
 }
 
 (async () => {
@@ -385,6 +385,6 @@ function locked() {
     history.replaceState(null, "", "/");
     await api("enter", { token: enter[1] }).catch(() => {});
   }
-  try { await refresh(true); } catch (e) { if (e.status === 401) return locked(); toast("Pocket Libre isn't running."); }
+  try { await refresh(true); } catch (e) { if (e.status === 401) return locked(); toast("Pochette isn't running."); }
   live();
 })();

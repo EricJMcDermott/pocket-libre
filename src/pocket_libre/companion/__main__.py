@@ -56,7 +56,7 @@ def main() -> int:
     try:
         hub = Hub(args.home, args.phone_port, args.browser_port)
     except OSError as e:
-        print(f"Pocket Libre couldn't start: {e.strerror or e}. Another program may be using port {args.browser_port}.", file=sys.stderr)
+        print(f"Pochette couldn't start: {e.strerror or e}. Another program may be using port {args.browser_port}.", file=sys.stderr)
         return 1
     state = args.home / "running.json"
     fd = os.open(state, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

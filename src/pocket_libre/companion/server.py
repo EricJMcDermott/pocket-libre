@@ -272,7 +272,7 @@ class BrowserHandler(Handler):
                 try:
                     hub.listen()
                 except OSError:
-                    raise Failure(409, "The connection for phones couldn't be opened. Is another copy of Pocket Libre running?") from None
+                    raise Failure(409, "The connection for phones couldn't be opened. Is another copy of Pochette running?") from None
                 hub.pairing.open()
             elif b.get("action") == "close":
                 hub.pairing.close()

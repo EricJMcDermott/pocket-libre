@@ -20,7 +20,8 @@ interface Vault {
 
 /** AES-GCM with a key that stays inside the Android Keystore. */
 class KeystoreVault : Vault {
-    private val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    // Opened on first use: a phone with a broken keystore can still play and read everything.
+    private val store by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
 
     @Synchronized
     private fun key(): SecretKey = (store.getKey(ALIAS, null) as? SecretKey) ?: KeyGenerator

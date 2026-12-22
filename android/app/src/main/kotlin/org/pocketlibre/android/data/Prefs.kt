@@ -37,6 +37,11 @@ class Prefs(context: Context, private val vault: Vault) {
 
     val deviceId: String = store.getString("deviceId", null) ?: UUID.randomUUID().toString().also { id -> store.edit { putString("deviceId", id) } }
 
+    private companion object {
+        /** Up to 1.0.1 the default was stored as if it had been chosen. */
+        const val OLD_DEFAULT = "claude-sonnet-5-5"
+    }
+
     private fun read() = Settings(
         welcomed = store.getBoolean("welcomed", false),
         transcribe = store.getBoolean("transcribe", true),
@@ -45,7 +50,7 @@ class Prefs(context: Context, private val vault: Vault) {
         model = runCatching { ModelChoice.valueOf(store.getString("model", null) ?: "ACCURATE") }.getOrDefault(ModelChoice.ACCURATE),
         fetchOnOpen = store.getBoolean("fetchOnOpen", true),
         fetchInBackground = store.getBoolean("fetchInBackground", false),
-        aiModel = store.getString("aiModel", null) ?: AnthropicClient.DEFAULT_MODEL,
+        aiModel = store.getString("claudeModel", null) ?: store.getString("aiModel", null)?.takeIf { it != OLD_DEFAULT } ?: AnthropicClient.DEFAULT_MODEL,
         hasAiKey = store.contains("aiKey"),
         syncAudio = store.getBoolean("syncAudio", false),
         hubName = store.getString("hubName", null),
@@ -64,7 +69,9 @@ class Prefs(context: Context, private val vault: Vault) {
             putString("model", next.model.name)
             putBoolean("fetchOnOpen", next.fetchOnOpen)
             putBoolean("fetchInBackground", next.fetchInBackground)
-            putString("aiModel", next.aiModel)
+            // Only a choice is stored, so whoever never chose moves on with the default.
+            remove("aiModel")
+            if (next.aiModel == AnthropicClient.DEFAULT_MODEL) remove("claudeModel") else putString("claudeModel", next.aiModel)
             putBoolean("syncAudio", next.syncAudio)
             putLong("hubLastSync", next.hubLastSync)
             if (next.hubName != null) putString("hubHosts", next.hubHosts.joinToString(","))

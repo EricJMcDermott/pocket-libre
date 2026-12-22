@@ -1,5 +1,5 @@
 #!/bin/bash
-# Downloads the Pocket Libre Android app, puts it together and checks it.
+# Downloads the Pochette Android app, puts it together and checks it.
 #
 # GitHub takes no file over 100 MB and the app is larger, because the speech
 # models are inside it. So it is kept in parts on a branch of its own.
@@ -7,7 +7,7 @@ set -euo pipefail
 
 main() {
   local base="${POCKETLIBRE_APK_URL:-https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/cursor/android-apk-c675}"
-  local target="${1:-$HOME/Downloads}/PocketLibre-Android.apk"
+  local target="${1:-$HOME/Downloads}/Pochette-Android.apk"
   local work part expected found
   mkdir -p "$(dirname "$target")"
   work=$(mktemp -d "$(dirname "$target")/.pocket-libre.XXXXXX")
@@ -15,7 +15,7 @@ main() {
   trap "rm -rf '$work'" EXIT
 
   curl -fsSL "$base/parts.txt" -o "$work/parts.txt"
-  curl -fsSL "$base/PocketLibre-Android.apk.sha256" -o "$work/sha256"
+  curl -fsSL "$base/Pochette-Android.apk.sha256" -o "$work/sha256"
   while read -r part; do
     [ -n "$part" ] || continue
     echo "Downloading $part"

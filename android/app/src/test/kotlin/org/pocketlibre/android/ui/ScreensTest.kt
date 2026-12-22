@@ -15,7 +15,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -94,13 +97,20 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
 
     private val still = mutableStateOf(PlaybackState("1", "Kitchen plans with Marta", true, 52_000, 1_931_000))
 
-    private fun shot(screen: String, content: @Composable () -> Unit) {
+    private fun shot(screen: String, act: (() -> Unit)? = null, content: @Composable () -> Unit) {
         RuntimeEnvironment.setQualifiers(if (dark) qualifiers.replaceAfterLast("-", "night-" + qualifiers.substringAfterLast("-")) else qualifiers)
         rule.mainClock.autoAdvance = false
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 PocketTheme(dark) { Box(Modifier.fillMaxSize().background(Pocket.colors.paper)) { content() } }
             }
+        }
+        rule.mainClock.advanceTimeBy(1_500)
+        if (act != null) {
+            rule.mainClock.autoAdvance = true
+            act()
+            rule.waitForIdle()
+            rule.mainClock.autoAdvance = false
         }
         rule.mainClock.advanceTimeBy(1_500)
         rule.onRoot().captureRoboImage("build/screens/$name/$screen.png")
@@ -132,6 +142,18 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
 
     private val stopped = mutableStateOf(PlaybackState())
     @Test fun transcript() = shot("10-transcript") { DetailScreen(Samples.detail.copy(startOnNotes = false), still, Samples.peaks, object : DetailActions {}) }
+    @Test fun finding() = shot("16-find", {
+        rule.onNodeWithContentDescription("Find in this transcript").performClick()
+        rule.onNodeWithContentDescription("Find in this transcript").performTextInput("brass")
+        rule.onNodeWithContentDescription("Next").performClick()
+    }) {
+        DetailScreen(Samples.detail.copy(startOnNotes = false), still, Samples.peaks, object : DetailActions {})
+    }
+    @Test fun findingFarDown() = shot("18-find-far", {
+        rule.onNodeWithContentDescription("Find in this transcript").performClick()
+        rule.onNodeWithContentDescription("Find in this transcript").performTextInput("canal")
+    }) { DetailScreen(Samples.long, stopped, Samples.peaks, object : DetailActions {}) }
+    @Test fun solo() = shot("17-one-voice") { DetailScreen(Samples.solo, still, Samples.peaks, object : DetailActions {}) }
     @Test fun notes() = shot("11-notes") { DetailScreen(Samples.detail, still, Samples.peaks, object : DetailActions {}) }
     @Test fun summary() = shot("12-summary") { DetailScreen(Samples.summarized.copy(tasks = emptyList(), marks = emptyList(), note = ""), still, Samples.peaks, object : DetailActions {}) }
     @Test fun working() = shot("13-working") {

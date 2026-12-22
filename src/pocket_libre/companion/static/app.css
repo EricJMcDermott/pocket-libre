@@ -69,7 +69,9 @@ ul { margin: 6px 0 0; padding-left: 20px; }
 .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 .empty { display: grid; place-content: center; justify-items: center; gap: 14px; height: 100%; text-align: center; padding: 40px; }
 .empty p { max-width: 400px; color: var(--quiet); }
-.empty img { width: 64px; }
+.empty img { width: 96px; }
+aside h1 { display: flex; align-items: center; gap: 10px; }
+aside h1 img { width: 30px; height: 30px; }
 
 dialog { border: 0; border-radius: 24px; background: var(--paper); color: var(--ink); padding: 32px; width: 460px; max-width: calc(100vw - 32px); box-shadow: 0 20px 60px #0004; }
 dialog::backdrop { background: #0006; }

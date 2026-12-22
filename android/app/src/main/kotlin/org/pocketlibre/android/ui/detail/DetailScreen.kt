@@ -1,5 +1,6 @@
 package org.pocketlibre.android.ui.detail
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -140,7 +141,10 @@ data class DetailState(
     val languageTag: String = "",
     val conflicts: Int = 0,
     val startOnNotes: Boolean = false,
-)
+) {
+    /** One person talking to themselves: names over the paragraphs would say nothing. */
+    val solo: Boolean = paragraphs.flatMapTo(HashSet()) { p -> p.lines.mapNotNull { it.speakerId } }.size <= 1
+}
 
 interface DetailActions : TaskActions {
     fun back() {}
@@ -183,6 +187,10 @@ fun DetailScreen(state: DetailState, playback: State<PlaybackState>, peaks: Byte
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     val pinned = with(LocalDensity.current) { TABS.roundToPx() }
+    val find = rememberSaveable(state.id, saver = Finder.Saver) { Finder() }
+    LaunchedEffect(state.paragraphs) { find.search(state.paragraphs) }
+    // Names appear on a recording with one voice once someone asks to give that voice a name.
+    var labels by rememberSaveable(state.id) { mutableStateOf(false) }
 
     LaunchedEffect(openAt, state.paragraphs.isNotEmpty()) {
         if (openAt != null && state.paragraphs.isNotEmpty()) {
@@ -192,16 +200,19 @@ fun DetailScreen(state: DetailState, playback: State<PlaybackState>, peaks: Byte
     }
 
     Column(Modifier.fillMaxSize()) {
+        BackHandler(find.open) { find.close() }
         val scrolled by remember(tab) { derivedStateOf { (if (tab == 0) notes else transcript).firstVisibleItemIndex > 0 } }
         TopBar(actions::back, if (scrolled) state.title else null) {
             if (state.paragraphs.isNotEmpty()) ToolButton(Icons.Ask, "Ask about this recording", actions::ask)
             ToolButton(Icons.Share, "Export", actions::export)
-            Menu(state, actions)
+            Menu(state, actions, onName = { labels = true; tab = 1; state.voiceOfSolo?.let(actions::editVoice) })
         }
         Box(Modifier.weight(1f)) {
             when (tab) {
-                0 -> Notes(state, notes, actions, { Header(state, actions) }, { Tabs(tab) { tab = it } })
-                else -> Transcript(state, transcript, { position }, { mine && playback.value.playing }, actions, { Header(state, actions) }, { Tabs(tab) { tab = it } })
+                0 -> Notes(state, notes, actions, { Header(state, actions) }, { Tabs(tab, { tab = it }) })
+                else -> Transcript(state, transcript, { position }, { mine && playback.value.playing }, actions, find, labels || !state.solo, { Header(state, actions) }, {
+                    if (find.open) FindBar(find) else Tabs(tab, { tab = it }, onFind = if (state.paragraphs.isEmpty()) null else find::start)
+                })
             }
         }
         // The keyboard needs the room more than the player does.
@@ -219,9 +230,12 @@ fun DetailScreen(state: DetailState, playback: State<PlaybackState>, peaks: Byte
     }
 }
 
+/** The one voice a solo recording has, if it was told apart at all. */
+private val DetailState.voiceOfSolo: String? get() = if (solo) paragraphs.firstNotNullOfOrNull { it.speakerId } else null
+
 /** Title and status scroll away; the tabs below them stay at the top. Both lists start with these two. */
-private const val HEADERS = 2
-private val TABS = 57.dp
+internal const val HEADERS = 2
+internal val TABS = 57.dp
 
 @Composable
 private fun Header(state: DetailState, actions: DetailActions) {
@@ -246,11 +260,15 @@ private fun Header(state: DetailState, actions: DetailActions) {
 }
 
 @Composable
-private fun Tabs(tab: Int, onTab: (Int) -> Unit) {
+private fun Tabs(tab: Int, onTab: (Int) -> Unit, onFind: (() -> Unit)? = null) {
     Column(Modifier.height(TABS).background(Pocket.colors.paper)) {
-        Row(Modifier.padding(start = 8.dp)) {
+        Row(Modifier.padding(horizontal = 8.dp)) {
             Tab("Notes", tab == 0) { onTab(0) }
             Tab("Transcript", tab == 1) { onTab(1) }
+            if (onFind != null) {
+                Spacer(Modifier.weight(1f))
+                ToolButton(Icons.Search, "Find in this transcript", onFind)
+            }
         }
         Hairline()
     }
@@ -305,7 +323,7 @@ private fun WorkLine(work: Work, actions: DetailActions) {
 }
 
 @Composable
-private fun Menu(state: DetailState, actions: DetailActions) {
+private fun Menu(state: DetailState, actions: DetailActions, onName: () -> Unit) {
     val c = Pocket.colors
     var open by remember { mutableStateOf(false) }
     @Composable fun entry(text: String, color: androidx.compose.ui.graphics.Color = c.ink, detail: String? = null, action: () -> Unit) = DropdownMenuItem(
@@ -322,6 +340,7 @@ private fun Menu(state: DetailState, actions: DetailActions) {
         DropdownMenu(open, { open = false }, containerColor = c.key) {
             entry(if (state.complete) "Transcribe again" else "Transcribe", action = actions::transcribe)
             if (state.paragraphs.isNotEmpty()) entry(if (state.voices.isEmpty()) "Tell speakers apart" else "Tell speakers apart again", action = actions::identifySpeakers)
+            if (state.voiceOfSolo != null) entry("Name the speaker", action = onName)
             entry("Language", detail = state.language, action = actions::chooseLanguage)
             entry(if (state.local) "Allow Claude for this one" else "Never send to Claude", action = { actions.setLocal(!state.local) })
             entry("Delete", c.danger, action = actions::delete)
@@ -442,7 +461,7 @@ private fun SummaryBlock(state: DetailState, actions: DetailActions) {
 // ---- Transcript ----
 
 @Composable
-private fun Transcript(state: DetailState, list: LazyListState, position: () -> Long, playing: () -> Boolean, actions: DetailActions, header: @Composable () -> Unit, tabs: @Composable () -> Unit) {
+private fun Transcript(state: DetailState, list: LazyListState, position: () -> Long, playing: () -> Boolean, actions: DetailActions, find: Finder, labels: Boolean, header: @Composable () -> Unit, tabs: @Composable () -> Unit) {
     val c = Pocket.colors
     val scope = rememberCoroutineScope()
     val paragraphs by rememberUpdatedState(state.paragraphs)
@@ -462,17 +481,26 @@ private fun Transcript(state: DetailState, list: LazyListState, position: () -> 
     }
     LaunchedEffect(current, following) { if (following && playing() && current >= 0) show(current) }
 
-    Box {
+    val layouts = remember { HashMap<Int, TextLayoutResult>() }
+    val gap = with(LocalDensity.current) { 28.dp.roundToPx() }
+    LaunchedEffect(find.current, find.jump) {
+        val match = find.current ?: return@LaunchedEffect
+        following = false
+        list.reveal(match, layouts, pinned + gap, calm)
+    }
+
+    Box(Modifier.imePadding()) {
         LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 40.dp)) {
             item("header") { header() }
             stickyHeader("tabs") { tabs() }
             if (state.paragraphs.isEmpty()) item("empty") { NoTranscript(state, actions) }
             itemsIndexed(state.paragraphs, { _, p -> p.key }, { _, _ -> "p" }) { i, p ->
                 val now by remember(p) { derivedStateOf { if (current != i || !(playing() || position() > 0)) null else p.lines.lastOrNull { it.startMs <= position() + 60 }?.id } }
-                ParagraphView(p, i, now, actions) { following = true }
+                val found = if (find.open) find.matches.filter { it.paragraph == i } else emptyList()
+                ParagraphView(p, i, if (found.isEmpty()) now else null, labels, found, find.current, actions, { layouts[i] = it }) { following = true }
             }
         }
-        AnimatedVisibility(!following && playing(), Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp), enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(!following && !find.open && playing(), Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp), enter = fadeIn(), exit = fadeOut()) {
             Row(
                 Modifier.clip(CircleShape).background(c.ink).clickable(role = Role.Button) { following = true; scope.launch { if (current >= 0) show(current) } }.heightIn(min = 48.dp).padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -498,7 +526,9 @@ private fun NoTranscript(state: DetailState, actions: DetailActions) {
 }
 
 @Composable
-private fun ParagraphView(p: Paragraph, index: Int, now: String?, actions: DetailActions, onJump: () -> Unit) {
+private fun ParagraphView(
+    p: Paragraph, index: Int, now: String?, labels: Boolean, found: List<Match>, current: Match?, actions: DetailActions, onLayout: (TextLayoutResult) -> Unit, onJump: () -> Unit,
+) {
     val c = Pocket.colors
     val haptics = LocalHapticFeedback.current
     val voice = c.voices[p.voice.mod(c.voices.size)]
@@ -509,10 +539,13 @@ private fun ParagraphView(p: Paragraph, index: Int, now: String?, actions: Detai
             if (i > 0) append(" ")
             if (l.id == now) withStyle(SpanStyle(color = c.ink, background = c.tint)) { append(l.text) } else append(l.text)
         }
+        for (m in found) if (m.end <= length) {
+            addStyle(if (m == current) SpanStyle(color = c.onAction, background = c.action) else SpanStyle(background = c.found), m.start, m.end)
+        }
     }
     fun lineAt(offset: Int) = p.lines[(starts.indexOfLast { it <= offset }).coerceIn(0, p.lines.lastIndex)]
-    Column(Modifier.fillMaxWidth().padding(start = Pocket.margin, end = Pocket.margin, top = if (p.opensTurn && index > 0) 18.dp else 4.dp)) {
-        if (p.opensTurn) {
+    Column(Modifier.fillMaxWidth().padding(start = Pocket.margin, end = Pocket.margin, top = if (labels && p.opensTurn && index > 0) 18.dp else 4.dp)) {
+        if (labels && p.opensTurn) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (p.speakerId != null) {
                     Row(
@@ -545,7 +578,7 @@ private fun ParagraphView(p: Paragraph, index: Int, now: String?, actions: Detai
                     onClick("Listen from here") { actions.seek(p.startMs, true); true }
                     customActions = p.lines.map { l -> CustomAccessibilityAction("Correct: ${l.text.take(40)}") { actions.editLine(l); true } }
                 },
-            style = Type.body, color = c.ink, onTextLayout = { layout = it },
+            style = Type.body, color = c.ink, onTextLayout = { layout = it; onLayout(it) },
         )
     }
 }

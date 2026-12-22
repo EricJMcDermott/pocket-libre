@@ -209,7 +209,7 @@ class AnthropicClient(
     private fun JsonObject.int(name: String) = (this[name] as? JsonPrimitive)?.intOrNull
 
     companion object {
-        const val DEFAULT_MODEL = "claude-sonnet-5-5"
+        const val DEFAULT_MODEL = "claude-sonnet-5-6"
         private const val API_VERSION = "2026-10-21"
         private val JSON_TYPE = "application/json".toMediaType()
     }

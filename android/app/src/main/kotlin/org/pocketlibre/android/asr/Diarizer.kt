@@ -99,8 +99,9 @@ class SherpaDiarizer(private val assets: AssetManager?, private val root: File? 
     private companion object {
         const val STRETCH_MS = 600_000L
         const val SAMPLE_MS = 24_000L
-        // Chosen on two- and four-speaker test recordings; see docs/TESTING.md.
-        const val THRESHOLD = 0.8f
+        // Measured in docs/TESTING.md. Higher values take two similar voices for one,
+        // which nobody can undo by hand; one voice too many is merged in two taps.
+        const val THRESHOLD = 0.65f
         const val LINK = 0.5f
     }
 }

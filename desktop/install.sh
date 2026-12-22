@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installs and starts Pocket Libre on a Mac, so the phone's notes can be read
+# Installs and starts Pochette on a Mac, so the phone's notes can be read
 # and edited there. Paste this into Terminal:
 #
 #   curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/cursor/android-companion-app-c675/desktop/install.sh | bash
@@ -29,24 +29,29 @@ quit_running() {
   pkill -f "$PROGRAM/python/bin/python3" 2> /dev/null || true
 }
 
+# Up to 1.0.1 the app was called Pocket Libre. The notes keep their folder.
+remove_apps() {
+  rm -rf "/Applications/Pochette.app" "$HOME/Applications/Pochette.app" "/Applications/Pocket Libre.app" "$HOME/Applications/Pocket Libre.app"
+}
+
 make_app() {
-  local app="$1/Pocket Libre.app"
-  rm -rf "$app"
+  local app="$1/Pochette.app"
+  remove_apps
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   cp "$PROGRAM/companion/static/icon.icns" "$app/Contents/Resources/icon.icns"
   cat > "$app/Contents/Info.plist" << 'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>Pocket Libre</string>
+  <key>CFBundleName</key><string>Pochette</string>
   <key>CFBundleIdentifier</key><string>org.pocketlibre.companion</string>
   <key>CFBundleExecutable</key><string>pocket-libre</string>
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0.0</string>
+  <key>CFBundleShortVersionString</key><string>1.1.0</string>
   <key>LSMinimumSystemVersion</key><string>10.15</string>
   <key>LSUIElement</key><true/>
-  <key>NSLocalNetworkUsageDescription</key><string>Pocket Libre exchanges notes with your phone over your own WiFi.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Pochette exchanges notes with your phone over your own WiFi.</string>
 </dict></plist>
 PLIST
   cat > "$app/Contents/MacOS/pocket-libre" << 'LAUNCH'
@@ -84,8 +89,9 @@ main() {
 
   if [ "${1:-}" = --uninstall ]; then
     quit_running
-    rm -rf "$PROGRAM" "/Applications/Pocket Libre.app" "$HOME/Applications/Pocket Libre.app"
-    echo "Pocket Libre is removed. Your notes are still in:"
+    rm -rf "$PROGRAM"
+    remove_apps
+    echo "Pochette is removed. Your notes are still in:"
     echo "  $HOME_DIR"
     return
   fi
@@ -109,7 +115,7 @@ main() {
   if [ -f "$here/../src/pocket_libre/companion/server.py" ]; then
     cp -R "$here/../src/pocket_libre/companion" "$work/companion"
   else
-    echo "Downloading Pocket Libre"
+    echo "Downloading Pochette"
     fetch "$SOURCE" "$work/source.tar.gz"
     mkdir "$work/source"
     tar -xzf "$work/source.tar.gz" -C "$work/source"
@@ -123,7 +129,7 @@ main() {
   mv "$work/companion" "$PROGRAM/companion"
   cat > "$PROGRAM/start" << 'START'
 #!/bin/bash
-# Starts Pocket Libre in the background, or shows the copy that is running.
+# Starts Pochette in the background, or shows the copy that is running.
 cd "$(dirname "$0")" || exit 1
 nohup "$PWD/python/bin/python3" -E -s -m companion "$@" > /dev/null 2> last-error.txt &
 START
@@ -135,12 +141,12 @@ START
     folder=$(app_folder)
     mkdir -p "$folder"
     make_app "$folder"
-    [ -n "${POCKETLIBRE_NO_START:-}" ] || open "$folder/Pocket Libre.app"
-    echo "Pocket Libre is installed and opens in your browser."
-    echo "From now on, start it from your Applications: \"Pocket Libre\"."
+    [ -n "${POCKETLIBRE_NO_START:-}" ] || open "$folder/Pochette.app"
+    echo "Pochette is installed and opens in your browser."
+    echo "From now on, start it from your Applications: \"Pochette\"."
   else
     [ -n "${POCKETLIBRE_NO_START:-}" ] || "$PROGRAM/start"
-    echo "Pocket Libre is installed. Start it with:"
+    echo "Pochette is installed. Start it with:"
     echo "  $PROGRAM/start"
   fi
 }

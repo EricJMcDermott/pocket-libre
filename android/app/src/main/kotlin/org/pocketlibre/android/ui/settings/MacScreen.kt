@@ -93,7 +93,7 @@ fun MacScreen(state: MacView, actions: MacActions, camera: @Composable (Modifier
                     Box(Modifier.padding(horizontal = Pocket.margin, vertical = 12.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(28.dp))) {
                         camera(Modifier.fillMaxSize()) { if (!actions.scanned(it)) wrong = true }
                     }
-                    if (wrong) Text("That's a different kind of code. Look for the one in Pocket Libre on your Mac.", Modifier.padding(horizontal = Pocket.margin), style = Type.meta, color = c.amber)
+                    if (wrong) Text("That's a different kind of code. Look for the one in Pochette on your Mac.", Modifier.padding(horizontal = Pocket.margin), style = Type.meta, color = c.amber)
                     ButtonColumn(Modifier.padding(vertical = 16.dp)) { SecondaryButton("Type it in instead", actions::type, Modifier.fillMaxWidth()) }
                 }
                 MacStep.TYPE -> Manual(state, actions)
@@ -124,7 +124,7 @@ private fun Intro(state: MacView, actions: MacActions) {
     )
     Problem(state, actions)
     SectionLabel("On your Mac")
-    Text("Pocket Libre is installed with one line. Send it to yourself, then paste it into Terminal on the Mac.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
+    Text("Pochette is installed with one line. Send it to yourself, then paste it into Terminal on the Mac.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
     LinkRow("Send the line to my Mac", actions::sendCommand)
     Text("It opens in your browser. Click “Connect a phone” there and a code appears.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
     SectionLabel("On this phone")

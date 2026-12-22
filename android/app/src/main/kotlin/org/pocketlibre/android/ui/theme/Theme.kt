@@ -36,6 +36,8 @@ data class Palette(
     val onAction: Color,
     val tint: Color,
     val amber: Color,
+    /** Behind words that were searched for. */
+    val found: Color,
     val danger: Color,
     val wave: Color,
     val voices: List<Color>,
@@ -46,7 +48,7 @@ val LightPalette = Palette(
     paper = Color(0xFFFAF9F5), deck = Color(0xFFF3F1EA), key = Color(0xFFFDFCF9), keyEdge = Color(0xFFDCD8CB),
     ink = Color(0xFF202421), quiet = Color(0xFF5F665F), hairline = Color(0xFFE4E1D7),
     action = Color(0xFF185D4A), onAction = Color(0xFFFFFFFF), tint = Color(0xFFE1EBE4),
-    amber = Color(0xFF8A5300), danger = Color(0xFFA23B2A), wave = Color(0xFFBDBBAE),
+    amber = Color(0xFF8A5300), found = Color(0xFFF6DFB8), danger = Color(0xFFA23B2A), wave = Color(0xFFBDBBAE),
     voices = listOf(Color(0xFF185D4A), Color(0xFF8A4B2A), Color(0xFF3D5A80), Color(0xFF7A4069), Color(0xFF6B6418), Color(0xFF4A5560)),
     dark = false,
 )
@@ -55,7 +57,7 @@ val DarkPalette = Palette(
     paper = Color(0xFF121614), deck = Color(0xFF1A1F1C), key = Color(0xFF252B28), keyEdge = Color(0xFF37403B),
     ink = Color(0xFFE8EBE6), quiet = Color(0xFF9FA8A1), hairline = Color(0xFF282F2B),
     action = Color(0xFFA5DCC8), onAction = Color(0xFF0C2B22), tint = Color(0xFF1F332B),
-    amber = Color(0xFFE9B768), danger = Color(0xFFF0A08F), wave = Color(0xFF4B544F),
+    amber = Color(0xFFE9B768), found = Color(0xFF54411F), danger = Color(0xFFF0A08F), wave = Color(0xFF4B544F),
     voices = listOf(Color(0xFFA5DCC8), Color(0xFFE5B392), Color(0xFFA9C4E6), Color(0xFFDDB0CF), Color(0xFFD6CE86), Color(0xFFB9C3CC)),
     dark = true,
 )

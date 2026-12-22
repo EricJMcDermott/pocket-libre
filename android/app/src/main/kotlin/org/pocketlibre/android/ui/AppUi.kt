@@ -508,7 +508,7 @@ private fun MacRoute(graph: Graph, nav: NavHostController) {
         override fun conflicts() { settling = true }
         override fun dismiss() = m.dismiss()
         override fun sendCommand() {
-            val text = "Pocket Libre for the Mac. Open Terminal, paste this line and press Return:\n\n$INSTALL_COMMAND"
+            val text = "Pochette for the Mac. Open Terminal, paste this line and press Return:\n\n$INSTALL_COMMAND"
             runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)) }
         }
     }) { modifier, onCode -> QrCamera(modifier, onCode) }

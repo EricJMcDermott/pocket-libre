@@ -19,7 +19,7 @@ class TextAndAiTest {
 
     private val doc = ExportDocument(
         "Budget: Q1/Q2", "3 December 2026, 10:15", 65_000, "My own note", listOf(ExportBookmark(5000, "Key point")),
-        listOf(ExportTask("Send offer", true, 9000)), ExportSummary("Recap.", listOf("Go"), emptyList(), listOf("Call"), "claude-sonnet-5-5", true),
+        listOf(ExportTask("Send offer", true, 9000)), ExportSummary("Recap.", listOf("Go"), emptyList(), listOf("Call"), "claude-sonnet-5-6", true),
         listOf(ExportLine(0, 1500, "Anna", "Hallo."), ExportLine(1500, 3000, "Anna", "Los."), ExportLine(3000, 4000, null, "Sì.")),
     )
 
@@ -64,16 +64,16 @@ class TextAndAiTest {
     }
 
     private fun events(vararg e: String) = MockResponse.Builder().addHeader("content-type", "text/event-stream").body(e.joinToString("") { "event: x\ndata: $it\n\n" })
-    private val start = """{"type":"message_start","message":{"model":"claude-sonnet-5-5","usage":{"input_tokens":12}}}"""
+    private val start = """{"type":"message_start","message":{"model":"claude-sonnet-5-6","usage":{"input_tokens":12}}}"""
     private fun text(t: String) = """{"type":"content_block_delta","delta":{"type":"text_delta","text":"$t"}}"""
     private val stop = arrayOf("""{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}""", """{"type":"message_stop"}""")
     private val client by lazy { AnthropicClient(server.url("/"), readTimeoutSeconds = 1) }
-    private fun ask() = runBlocking { client.stream("test-key", "claude-sonnet-5-5", ModelRequest("sys", listOf(ChatTurn(true, "hi")), 100)).toList() }
+    private fun ask() = runBlocking { client.stream("test-key", "claude-sonnet-5-6", ModelRequest("sys", listOf(ChatTurn(true, "hi")), 100)).toList() }
     private fun fails() = runCatching { ask() }.exceptionOrNull() as AiException
 
     @Test fun `streams an answer and sends only what it should`() {
         server.enqueue(events(start, """{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"hm"}}""", """{"type":"ping"}""", text("Ja "), text("[s1]"), *stop).build())
-        assertEquals(listOf(StreamEvent.Text("Ja "), StreamEvent.Text("[s1]"), StreamEvent.Done(false, "claude-sonnet-5-5", 12, 5)), ask())
+        assertEquals(listOf(StreamEvent.Text("Ja "), StreamEvent.Text("[s1]"), StreamEvent.Done(false, "claude-sonnet-5-6", 12, 5)), ask())
         val r = server.takeRequest(); val body = r.body!!.utf8()
         assertEquals("test-key", r.headers["x-api-key"]); assertEquals("2026-10-21", r.headers["anthropic-version"])
         assertFalse("temperature" in body); assertFalse("tools" in body); assertFalse("test-key" in body)

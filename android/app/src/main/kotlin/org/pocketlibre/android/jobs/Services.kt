@@ -60,7 +60,7 @@ abstract class QuietService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
-            startForeground(notificationId, notification("Pocket Libre", null), type)
+            startForeground(notificationId, notification("Pochette", null), type)
         } catch (e: Exception) {
             // Not allowed from the background, or a permission is gone: the work goes on while the app lives.
             Log.w("PocketLibre", "no foreground service", e)
@@ -117,7 +117,7 @@ abstract class QuietService : Service() {
         fun channel(context: Context): String {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel("work", "Transfers and transcription", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Shown while Pocket Libre fetches or transcribes recordings"
+                    description = "Shown while Pochette fetches or transcribes recordings"
                     setShowBadge(false)
                 },
             )

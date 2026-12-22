@@ -57,9 +57,9 @@ import org.pocketlibre.android.ui.common.ButtonColumn
 import org.pocketlibre.android.ui.common.Hairline
 import org.pocketlibre.android.ui.common.Icons
 import org.pocketlibre.android.ui.common.Notice
+import org.pocketlibre.android.ui.common.PochetteMark
 import org.pocketlibre.android.ui.common.PrimaryButton
 import org.pocketlibre.android.ui.common.ProgressLine
-import org.pocketlibre.android.ui.common.RecorderDrawing
 import org.pocketlibre.android.ui.common.ScreenTitle
 import org.pocketlibre.android.ui.common.SecondaryButton
 import org.pocketlibre.android.ui.common.ToolButton
@@ -281,7 +281,7 @@ private fun Empty(state: LibraryState, actions: LibraryActions) {
         ScreenTitle("Library")
         if (state.problem != null) Notice(state.problem, Modifier.padding(horizontal = Pocket.margin, vertical = 12.dp), state.problemAction, onAction = actions::fix, onDismiss = actions::dismissProblem)
         Column(Modifier.fillMaxWidth().padding(top = 36.dp, bottom = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            RecorderDrawing(height = 176.dp)
+            PochetteMark(112.dp)
             Spacer(Modifier.height(16.dp))
             Text(if (state.paired) "Nothing recorded yet" else "No recordings yet", style = Type.heading, color = c.ink, textAlign = TextAlign.Center)
             Text(

@@ -179,7 +179,7 @@ class MediaPlayback(private val context: Context, private val scope: CoroutineSc
             .setMediaId(recording.id)
             .setUri(Uri.fromFile(files.audioFile(recording)))
             .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(Uri.fromFile(files.audioFile(recording))).build())
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(recording.title).setArtist("Pocket Libre").build())
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(recording.title).setArtist("Pochette").build())
             .build()
         c.setMediaItem(item, at)
         c.prepare()

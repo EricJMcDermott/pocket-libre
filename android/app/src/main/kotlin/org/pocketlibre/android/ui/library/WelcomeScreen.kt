@@ -18,9 +18,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.pocketlibre.android.ui.common.ButtonColumn
+import org.pocketlibre.android.ui.common.PochetteMark
 import org.pocketlibre.android.ui.common.PrimaryButton
 import org.pocketlibre.android.ui.common.QuietButton
-import org.pocketlibre.android.ui.common.RecorderDrawing
 import org.pocketlibre.android.ui.common.SecondaryButton
 import org.pocketlibre.android.ui.theme.Pocket
 import org.pocketlibre.android.ui.theme.Type
@@ -30,9 +30,10 @@ fun WelcomeScreen(onConnect: () -> Unit, onImport: () -> Unit, onSkip: () -> Uni
     val c = Pocket.colors
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Spacer(Modifier.height(40.dp))
-            RecorderDrawing(Modifier.align(Alignment.CenterHorizontally))
-            Spacer(Modifier.height(40.dp))
+            Spacer(Modifier.height(64.dp))
+            PochetteMark(148.dp, Modifier.align(Alignment.CenterHorizontally))
+            Spacer(Modifier.height(64.dp))
+            Text("Pochette", Modifier.padding(horizontal = Pocket.margin).padding(bottom = 6.dp), style = Type.title, color = c.action)
             Text("Your recordings\nstay here", Modifier.padding(horizontal = Pocket.margin).semantics { heading() }, style = Type.screen, color = c.ink)
             Text(
                 "Listening, transcripts and notes all happen on this phone. Something only leaves it if you share it, connect your Mac, or ask Claude.",

@@ -33,6 +33,7 @@ import org.pocketlibre.android.ui.common.ChoiceRow
 import org.pocketlibre.android.ui.common.LineField
 import org.pocketlibre.android.ui.common.LinkRow
 import org.pocketlibre.android.ui.common.Notice
+import org.pocketlibre.android.ui.common.PochetteMark
 import org.pocketlibre.android.ui.common.PrimaryButton
 import org.pocketlibre.android.ui.common.QuietButton
 import org.pocketlibre.android.ui.common.ScreenTitle
@@ -100,9 +101,16 @@ fun SettingsScreen(state: SettingsView, actions: SettingsActions) {
             LinkRow("Language", { language = true }, value = Words.language(s.language))
             LinkRow("Quality", { model = true }, value = s.model.title())
             SectionLabel("About")
+            Row(Modifier.padding(horizontal = Pocket.margin, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                PochetteMark(44.dp)
+                Column(Modifier.padding(start = 16.dp)) {
+                    Text("Pochette", style = Type.title, color = c.ink)
+                    Text("Version ${state.version}", style = Type.meta, color = c.quiet)
+                }
+            }
             LinkRow("Open-source licences", actions::licences)
             Text(
-                "${state.used}\n\nEverything is stored in this app only, and isn't part of Android's backup. If you uninstall it, your recordings are gone. Export what you want to keep, or connect your Mac.\n\nVersion ${state.version}. Not made or endorsed by the maker of Pocket.",
+                "${state.used}\n\nEverything is stored in this app only, and isn't part of Android's backup. If you uninstall it, your recordings are gone. Export what you want to keep, or connect your Mac.\n\nNot made or endorsed by the maker of Pocket.",
                 Modifier.padding(horizontal = Pocket.margin, vertical = 12.dp), style = Type.meta, color = c.quiet,
             )
             Spacer(Modifier.height(24.dp))

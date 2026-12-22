@@ -66,6 +66,21 @@ object Samples {
         paragraphs = paragraphs, voices = voices, marks = listOf(Mark("m1", 48_000, "Price for the taps"), Mark("m2", 932_000, "")), tasks = tasks,
         complete = true, language = "English", startOnNotes = true,
     )
+    /** Someone thinking aloud on a walk. */
+    val solo = DetailState(
+        id = "1", title = "Walk by the canal", meta = "21 December 2026, 08:12 · 4 min", durationMs = 246_000, positionMs = 52_000,
+        paragraphs = listOf(
+            p("a", 0, "Speaker 1", 0, "The second chapter starts too late.", "What people want to know is why she came back, and that's on page forty now."),
+            p("b", 0, "Speaker 1", 22_000, "So move the letter to the front, and let the house be quiet for a while. No weather, no furniture.", opens = false),
+            p("c", 0, "Speaker 1", 48_000, "The brother only needs one scene.", "He's in the kitchen, he makes coffee, and he doesn't ask. That says more than the whole argument did.", opens = false),
+            p("d", 0, "Speaker 1", 81_000, "And call the archive on Monday about the photographs.", opens = false),
+        ),
+        voices = listOf(Voice("v0", "Speaker 1", false, 0)), complete = true, language = "English",
+    )
+    /** Paragraphs as long as they get, with the word looked for at the end of one far down. */
+    val long = solo.copy(paragraphs = List(30) { i ->
+        p("l$i", 0, "Speaker 1", i * 60_000L, *Array(11) { "This is sentence ${it + 1} of paragraph ${i + 1}, about the book." }, if (i == 20) "And here is the canal." else "So it goes on.", opens = i == 0)
+    })
     val summarized = detail.copy(
         summary = SummaryView(
             "Marta and the customer agreed to fit the worktop in the week after the oak arrives. The choice of handles is still open.",
@@ -73,7 +88,7 @@ object Samples {
                 "Decisions" to listOf(SummaryEntry("The worktop is fitted after the fourteenth.", 2_000, "a0", false, false)),
                 "Suggested tasks" to listOf(SummaryEntry("Send the price of the taps by Friday", 48_000, "c0", true, false), SummaryEntry("Ask Paul about the brass handles", 83_000, "d0", true, true)),
             ),
-            "claude-sonnet-5-5", true,
+            "claude-sonnet-5-6", true,
         ),
     )
     val peaks = ByteArray(1500) { i -> ((abs(sin(i * 0.031)) * 0.55 + abs(sin(i * 0.37)) * 0.45) * (if ((i / 90) % 4 == 3) 0.12 else 1.0) * 220).toInt().toByte() }

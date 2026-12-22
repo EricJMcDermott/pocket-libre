@@ -1,5 +1,5 @@
 Pocket Libre
-MIT licence
+Pochette is built on it. MIT licence
 
 MIT License
 
