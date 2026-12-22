@@ -18,6 +18,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
@@ -54,6 +56,9 @@ import org.pocketlibre.android.ui.library.LibraryActions
 import org.pocketlibre.android.ui.library.LibraryScreen
 import org.pocketlibre.android.ui.library.LibraryState
 import org.pocketlibre.android.ui.library.WelcomeScreen
+import org.pocketlibre.android.ui.recorder.ConfirmOnPocket
+import org.pocketlibre.android.ui.recorder.OnPocketActions
+import org.pocketlibre.android.ui.recorder.OnPocketScreen
 import org.pocketlibre.android.ui.recorder.RecorderActions
 import org.pocketlibre.android.ui.recorder.RecorderScreen
 import org.pocketlibre.android.ui.recorder.RecorderView
@@ -163,8 +168,12 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
         rule.onNodeWithContentDescription("Find in this transcript").performTextInput("canal")
     }) { DetailScreen(Samples.long, stopped, Samples.peaks, object : DetailActions {}) }
     @Test fun solo() = shot("17-one-voice") { DetailScreen(Samples.solo, still, Samples.peaks, object : DetailActions {}) }
-    @Test fun notes() = shot("11-notes") { DetailScreen(Samples.detail, still, Samples.peaks, object : DetailActions {}) }
-    @Test fun summary() = shot("12-summary") { DetailScreen(Samples.summarized.copy(tasks = emptyList(), marks = emptyList(), note = ""), still, Samples.peaks, object : DetailActions {}) }
+    @Test fun notes() = shot("11-notes-with-own-notes") { DetailScreen(Samples.detail, still, Samples.peaks, object : DetailActions {}) }
+    @Test fun summary() = shot("12-summary") { DetailScreen(Samples.summarized.copy(note = ""), still, Samples.peaks, object : DetailActions {}) }
+    @Test fun notesFresh() = shot("11-notes-before-summary") { DetailScreen(Samples.detail.copy(tasks = emptyList(), marks = emptyList(), note = ""), still, Samples.peaks, object : DetailActions {}) }
+    @Test fun notesReading() = shot("12-summary-being-written") { DetailScreen(Samples.detail.copy(tasks = emptyList(), marks = emptyList(), note = "", summarizing = 0 to 1), still, Samples.peaks, object : DetailActions {}) }
+    @Test fun notesBelow() = shot("12-summary-further-down", { rule.onNode(androidx.compose.ui.test.hasScrollToIndexAction()).performScrollToIndex(12) }) { DetailScreen(Samples.summarized, still, Samples.peaks, object : DetailActions {}) }
+    @Test fun notesLocal() = shot("14-notes-never-to-claude") { DetailScreen(Samples.detail.copy(tasks = emptyList(), marks = emptyList(), note = "", local = true), still, Samples.peaks, object : DetailActions {}) }
     @Test fun working() = shot("13-working") {
         DetailScreen(DetailState("2", "Tuesday 11:05", "22 December 2026, 11:05 · 8 min", 480_000, work = Work("j", "Transcribing", 0.42f), language = "Detect automatically"), stopped, Samples.peaks, object : DetailActions {})
     }
@@ -176,7 +185,8 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
     @Test fun lineSheet() = sheet("20-correct", "Correct this line") { LineSheet(Samples.paragraphs[1].lines[2], Samples.voices, {}) { _, _, _ -> } }
     @Test fun voiceSheet() = sheet("21-speaker", "Who is this?") { VoiceSheet(Samples.voices[1], Samples.voices.take(1), {}, {}) }
     @Test fun exportSheet() = sheet("22-export", "Export") { ExportSheet(true, false, "31 MB", {}, {}) }
-    @Test fun deleteSheet() = sheet("23-delete", "Delete this recording?") { DeleteSheet(1, true, "Marta's MacBook", {}, {}) }
+    @Test fun deleteSheet() = sheet("23-delete", "Delete this recording?") { DeleteSheet(1, true, "Marta's MacBook", { _, _ -> }, {}) }
+    @Test fun deleteSheetPocket() = sheet("23-delete-on-pocket-too", "Delete this recording?") { DeleteSheet(1, true, null, { _, _ -> }, {}) }
     @Test fun conflictSheet() = sheet("24-conflict", "Which version do you want?") {
         ConflictSheet(listOf(ConflictRow("recording", "1", "note", "1", "Fitting in the week of the 14th.", "Fitting after the 14th, call first.", true, 3)), "Marta's MacBook") { _, _ -> }
     }
@@ -214,13 +224,18 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
         RecorderScreen(RecorderView(Step.PAIRED, name = "PKT01_1234", status = "Fetching recording 2 of 3", busy = true, progress = 0.6f, battery = 12, free = "48.2 GB", lastSync = "Yesterday, 18:20", removed = 2), object : RecorderActions {})
     }
 
+    @Test fun onPocket() = shot("58-free-up-space") { OnPocketScreen(Samples.onPocket, object : OnPocketActions {}, Samples.onPocket.items!!.take(3).map { it.key }.toSet()) }
+    @Test fun onPocketBusy() = shot("59-free-up-space-busy") { OnPocketScreen(Samples.onPocket.copy(busy = true, status = "Deleting from your Pocket"), object : OnPocketActions {}) }
+    @Test fun onPocketConfirm() = sheet("59-free-up-space-confirm", "Delete 4 recordings from your Pocket?") { ConfirmOnPocket(Samples.onPocket.items!!, {}, {}) }
+    @Test fun crashed() = shot("65-settings-crash-log", { rule.onNodeWithText("Copy last crash log").performScrollTo() }) { SettingsScreen(settings.copy(crashed = "22 December 2026, 23:40"), object : SettingsActions {}) }
+
     private val settings = SettingsView(
         Settings(hasAiKey = true, language = "de"), "PKT01_1234", "Marta's MacBook", used = "42 recordings, 1.2 GB of audio on this phone.",
         version = org.pocketlibre.android.BuildConfig.VERSION_NAME, tags = Samples.tags,
     )
     @Test fun settings() = shot("60-settings") { SettingsScreen(settings, object : SettingsActions {}) }
     @Test fun settingsTags() = shot("64-settings-tags", { rule.onNodeWithContentDescription("New tag").performScrollTo() }) { SettingsScreen(settings, object : SettingsActions {}) }
-    @Test fun quality() = sheet("61-quality", "Quality") { ModelSheet(SettingsView(), {}, {}) }
+    @Test fun speechModel() = sheet("61-speech-model", "Speech model") { ModelSheet(SettingsView(), {}, {}) }
     @Test fun claude() = shot("62-claude") { ClaudeScreen(SettingsView(), object : SettingsActions {}) }
     @Test fun claudeKey() = shot("63-claude-key") { ClaudeScreen(SettingsView(Settings(hasAiKey = true), keyResult = true to "Your key works."), object : SettingsActions {}) }
     @Test fun mac() = shot("70-mac") { MacScreen(MacView(), object : MacActions {}) { _, _ -> } }

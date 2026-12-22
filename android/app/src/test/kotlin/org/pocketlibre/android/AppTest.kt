@@ -55,6 +55,7 @@ class AppTest {
         tap("Transcript")
         shown("Die Hecke braucht Wasser.")
         tap("Notes")
+        tap("Add a personal note")
         ui.onNodeWithContentDescription("Your notes").performTextInput("Mulch bestellen")
         ui.waitUntil(10_000) { runBlocking { graph.library.dao.recording("r1")!!.note } == "Mulch bestellen" }
         press("Back")

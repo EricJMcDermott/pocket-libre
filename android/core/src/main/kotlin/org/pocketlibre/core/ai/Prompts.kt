@@ -145,11 +145,11 @@ object SummaryFormat {
         putJsonObject("properties") {
             putJsonObject("recap") {
                 put("type", "string")
-                put("description", "Two to five sentences on what the conversation was about and where it ended up.")
+                put("description", "Two or three plain sentences: what the conversation was about and where it ended up. Don't list the decisions, questions and actions here; they are shown right below.")
             }
-            put("decisions", items("Things that were clearly decided."))
-            put("open_questions", items("Questions raised and left open."))
-            put("actions", items("Things someone said they would do or asked for."))
+            put("decisions", items("The most important things that were clearly decided or established, at most five, each one short sentence. Nothing that is already an action."))
+            put("open_questions", items("Questions raised and left open, each one short sentence."))
+            put("actions", items("Things someone said they would do or asked for, each as a short task that starts with what to do. Mention each thing once."))
         }
         putJsonArray("required") { add("recap"); add("decisions"); add("open_questions"); add("actions") }
         put("additionalProperties", false)

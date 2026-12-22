@@ -63,6 +63,30 @@ fun paragraphs(segments: List<SegmentRow>, speakers: List<SpeakerRow>): List<Par
     return out
 }
 
+/** Whether two sentences say the same thing, a word or two aside. */
+internal fun sameWords(a: String, b: String): Boolean {
+    fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filterTo(HashSet()) { it.isNotEmpty() }
+    val x = words(a)
+    val y = words(b)
+    if (x == y) return true
+    return minOf(x.size, y.size) >= 3 && x.intersect(y).size >= 0.7 * maxOf(x.size, y.size)
+}
+
+/** Says each thing once: what is a task already isn't suggested, and what is suggested isn't a point as well. */
+internal fun brief(s: SummaryRow, tasks: List<TaskRow>, times: Map<String, Long>, outdated: Boolean): SummaryView {
+    fun entries(json: String, open: Boolean = false) = SummaryWire.lines(json).map { l ->
+        val segment = l.segmentIds.firstOrNull { it in times }
+        SummaryEntry(l.text, segment?.let(times::get), segment, open)
+    }.distinctBy { it.text }
+    val actions = entries(s.actions)
+    // A task that was reworded after it was taken still belongs to the same moment.
+    val spoken = tasks.mapNotNull { it.segmentId }.groupingBy { it }.eachCount()
+    val offered = actions.mapNotNull { it.segmentId }.groupingBy { it }.eachCount()
+    val left = actions.filter { e -> tasks.none { sameWords(it.text, e.text) } && (e.segmentId == null || (spoken[e.segmentId] ?: 0) < offered.getValue(e.segmentId)) }
+    val points = (entries(s.decisions) + entries(s.questions, true)).distinctBy { it.text }.filter { p -> actions.none { sameWords(it.text, p.text) } }
+    return SummaryView(s.recap, points, left, outdated)
+}
+
 private data class Text(val recording: Recording?, val segments: List<SegmentRow>, val speakers: List<SpeakerRow>, val summary: SummaryRow?)
 private data class Around(val marks: List<BookmarkRow>, val tasks: List<TaskRow>, val jobs: List<JobRow>, val summarizing: Summarizing, val conflicts: Int)
 
@@ -111,15 +135,7 @@ class DetailModel(private val graph: Graph, val id: String, private val at: Long
     private fun build(r: Recording, t: Text, a: Around, general: String): DetailState {
         val times = t.segments.associate { it.id to it.startMs }
         val job = a.jobs.firstOrNull { it.active } ?: a.jobs.firstOrNull { it.state == JobRow.FAILED }
-        val taken = a.tasks.map { it.text }.toSet()
-        fun entries(json: String, action: Boolean) = SummaryWire.lines(json).map { l ->
-            val segment = l.segmentIds.firstOrNull { it in times }
-            SummaryEntry(l.text, segment?.let(times::get), segment, action, l.text in taken)
-        }
-        val summary = t.summary?.let { s ->
-            val sections = listOf("Decisions" to entries(s.decisions, false), "Open questions" to entries(s.questions, false), "Suggested tasks" to entries(s.actions, true))
-            SummaryView(s.recap, sections.filter { it.second.isNotEmpty() }, s.model, s.revision != r.revision)
-        }
+        val summary = t.summary?.let { brief(it, a.tasks, times, it.revision != r.revision) }
         val mine = a.summarizing.takeIf { it.recordingId == id }
         val language = r.language ?: general
         return DetailState(
@@ -207,7 +223,7 @@ class DetailModel(private val graph: Graph, val id: String, private val at: Long
     fun summarize(plan: SendPlan) { consent.value = null; graph.assistant.summarize(plan) }
     fun stopSummary() = graph.assistant.stopSummary()
     fun dismissSummaryProblem() = graph.assistant.dismissSummaryFailure()
-    fun take(entry: SummaryEntry) = go { library.addTask(entry.text, id, entry.segmentId, entry.timeMs) }
+    fun take(entries: List<SummaryEntry>) = go { entries.forEach { library.addTask(it.text, id, it.segmentId, it.timeMs) } }
 
     suspend fun export(kind: ExportKind): Export = exports.make(id, kind)
     suspend fun share(export: Export) = exports.share(export)
@@ -215,11 +231,10 @@ class DetailModel(private val graph: Graph, val id: String, private val at: Long
 
     fun resolve(conflict: ConflictRow, value: String?) = go { library.resolveConflict(conflict, value) }
     suspend fun size(): String = Words.size(dao.recording(id)?.sizeBytes ?: 0)
-    suspend fun fromRecorder(): Boolean = dao.sourcesOf(id).isNotEmpty()
 
-    fun delete(alsoOnMac: Boolean) {
+    fun delete(alsoOnMac: Boolean, alsoOnPocket: Boolean) {
         gone.value = true
-        go { graph.remove(listOf(id), alsoOnMac) }
+        go { graph.remove(listOf(id), alsoOnMac, alsoOnPocket) }
     }
 
     suspend fun hasKey() = graph.prefs.settings.first().hasAiKey

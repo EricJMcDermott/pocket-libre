@@ -90,12 +90,13 @@ object Samples {
     })
     val summarized = detail.copy(
         summary = SummaryView(
-            "Marta and the customer agreed to fit the worktop in the week after the oak arrives. The choice of handles is still open.",
+            "Marta and the customer planned the last steps for the kitchen. The worktop goes in once everyone is back, and only the handles are left to choose.",
             listOf(
-                "Decisions" to listOf(SummaryEntry("The worktop is fitted after the fourteenth.", 2_000, "a0", false, false)),
-                "Suggested tasks" to listOf(SummaryEntry("Send the price of the taps by Friday", 48_000, "c0", true, false), SummaryEntry("Ask Paul about the brass handles", 83_000, "d0", true, true)),
+                SummaryEntry("The oak arrives on the ninth; the worktop is fitted after the fourteenth.", 2_000, "a0"),
+                SummaryEntry("The handles are ordered at the end of the month.", 104_000, "e0"),
+                SummaryEntry("Brass or steel for the handles?", 83_000, "d0", open = true),
             ),
-            "claude-sonnet-5-6", true,
+            listOf(SummaryEntry("Send the price of the taps by Friday", 48_000, "c0"), SummaryEntry("Bring a sample of the floor tile", 1_204_000, "f0")), false,
         ),
     )
     val peaks = ByteArray(1500) { i -> ((abs(sin(i * 0.031)) * 0.55 + abs(sin(i * 0.37)) * 0.45) * (if ((i / 90) % 4 == 3) 0.12 else 1.0) * 220).toInt().toByte() }
@@ -114,5 +115,15 @@ object Samples {
             Result("1", "Kitchen plans with Marta", "Today, 14:32", listOf(Hit(null, "Task", "Ask Paul about the \u0001brass\u0002 handles"), Hit(53_200, null, "And have a think about the handles, \u0001brass\u0002 or steel. \u0001Brass\u0002 gets darker with time"), Hit(83_000, null, "\u0001Brass\u0002, I think. It goes with the lamp."))),
             Result("9", "Flea market", "3 December, 10:40", listOf(Hit(612_000, null, "two \u0001brass\u0002 candle holders for fifteen"))),
         ),
+    )
+
+    private fun onPocket(name: String, s: Int, title: String, meta: String, here: Boolean = true) = org.pocketlibre.android.ui.recorder.OnPocket(org.pocketlibre.core.protocol.RemoteRecording(name.take(8), name, s), title, meta, here)
+    val onPocket = org.pocketlibre.android.ui.recorder.OnPocketView(
+        listOf(
+            onPocket("20261222133200", 1931, "Kitchen plans with Marta", "22 December 2026, 14:32 · 32 min"),
+            onPocket("20261221071200", 246, "Walk by the canal", "21 December 2026, 08:12 · 4 min"),
+            onPocket("20261218160500", 3900, "Gespräch mit der Gärtnerei", "18 December 2026, 17:05 · 1 h 05 min"),
+            onPocket("20261217090000", 65, "17 December 2026, 10:00", "1 min", here = false),
+        ), waiting = 2,
     )
 }

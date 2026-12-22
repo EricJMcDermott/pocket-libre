@@ -23,6 +23,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
@@ -78,7 +81,9 @@ fun TasksScreen(tasks: List<TaskItem>, actions: TaskActions, modifier: Modifier 
 }
 
 @Composable
-fun AddTask(onAdd: (String) -> Unit, modifier: Modifier = Modifier) {
+fun AddTask(onAdd: (String) -> Unit, modifier: Modifier = Modifier, focus: Boolean = false) {
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (focus) requester.requestFocus() }
     var text by rememberSaveable { mutableStateOf("") }
     fun add() {
         if (text.isNotBlank()) onAdd(text)
@@ -86,7 +91,7 @@ fun AddTask(onAdd: (String) -> Unit, modifier: Modifier = Modifier) {
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         LineField(
-            text, { text = it }, Modifier.weight(1f), "Add a task",
+            text, { text = it }, Modifier.weight(1f).focusRequester(requester), "Add a task",
             options = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), actions = KeyboardActions(onDone = { add() }),
         )
         if (text.isNotBlank()) ToolButton(Icons.Plus, "Add", ::add, tint = Pocket.colors.action)

@@ -53,6 +53,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -114,8 +116,9 @@ data class Paragraph(
 
 @Immutable data class Voice(val id: String, val name: String, val named: Boolean, val color: Int)
 @Immutable data class Mark(val id: String, val timeMs: Long, val label: String)
-@Immutable data class SummaryView(val recap: String, val sections: List<Pair<String, List<SummaryEntry>>>, val model: String, val outdated: Boolean)
-@Immutable data class SummaryEntry(val text: String, val timeMs: Long?, val segmentId: String?, val action: Boolean, val taken: Boolean)
+/** [actions] are only those that aren't among the tasks yet; nothing is said twice. */
+@Immutable data class SummaryView(val recap: String, val points: List<SummaryEntry>, val actions: List<SummaryEntry>, val outdated: Boolean)
+@Immutable data class SummaryEntry(val text: String, val timeMs: Long?, val segmentId: String?, val open: Boolean = false)
 
 @Immutable
 data class Work(val id: String, val text: String, val progress: Float?, val failed: Boolean = false, val stoppable: Boolean = true)
@@ -167,7 +170,7 @@ interface DetailActions : TaskActions {
     fun summarize() {}
     fun stopSummary() {}
     fun dismissSummaryProblem() {}
-    fun take(entry: SummaryEntry) {}
+    fun take(entries: List<SummaryEntry>) {}
     fun transcribe() {}
     fun identifySpeakers() {}
     fun stopWork(id: String) {}
@@ -356,33 +359,46 @@ private fun Menu(state: DetailState, actions: DetailActions, onName: () -> Unit)
 
 @Composable
 private fun Notes(state: DetailState, list: LazyListState, actions: DetailActions, header: @Composable () -> Unit, tabs: @Composable () -> Unit) {
-    val c = Pocket.colors
     var editing by remember { mutableStateOf<TaskItem?>(null) }
+    var writing by rememberSaveable(state.id) { mutableStateOf(false) }
+    var adding by rememberSaveable(state.id) { mutableStateOf(false) }
+    val suggested = state.summary?.actions.orEmpty()
     LazyColumn(Modifier.fillMaxSize().imePadding(), list, PaddingValues(bottom = 32.dp)) {
         item("header") { header() }
         stickyHeader("tabs") { tabs() }
-        item("note") { NoteField(state.id, state.note, actions::setNote) }
-        item("tasks title") { Label("Tasks") }
-        itemsIndexed(state.tasks, { _, t -> t.id }) { _, t -> TaskRow(t, actions, { editing = t }, Modifier.animateItem()) }
-        item("add task") { AddTask(actions::add, Modifier.padding(horizontal = Pocket.margin)) }
-        if (state.marks.isNotEmpty()) {
-            item("marks title") { Label("Marked moments") }
-            itemsIndexed(state.marks, { _, m -> m.id }) { _, m ->
-                Row(Modifier.animateItem().fillMaxWidth().heightIn(min = 48.dp).padding(start = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.clip(CircleShape).clickable(onClickLabel = "Listen", role = Role.Button) { actions.seek(m.timeMs, true) }
-                            .heightIn(min = 48.dp).widthIn(min = 68.dp).padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) { Text(Clock.short(m.timeMs), style = Type.label, color = c.action) }
-                    Text(
-                        m.label.ifEmpty { "Add a word or two" }, Modifier.weight(1f).clickable(onClickLabel = "Edit") { actions.editMark(m) }.padding(vertical = 12.dp),
-                        style = Type.body, color = if (m.label.isEmpty()) c.quiet else c.ink,
-                    )
-                }
+        item("brief") { if (state.summary != null) Brief(state, state.summary, actions) else Invitation(state, actions) }
+
+        fun note() = item("note") {
+            if (writing || state.note.isNotBlank()) {
+                Label("Your notes")
+                NoteField(state.id, state.note, focus = writing && state.note.isBlank(), actions::setNote) { writing = it }
+            } else {
+                AddLink("Add a personal note") { writing = true }
             }
         }
-        if (state.paragraphs.isNotEmpty() || state.summary != null) {
-            item("summary") { SummaryBlock(state, actions) }
+        // Until there is a brief, a note of one's own is the next best thing to have on top.
+        if (state.summary == null) note()
+
+        if (state.tasks.isNotEmpty() || suggested.isNotEmpty()) {
+            item("tasks title") {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 8.dp), verticalAlignment = Alignment.Bottom) {
+                    Label("Action items", Modifier.weight(1f).alignByBaseline())
+                    if (suggested.size > 1) QuietButton("Add all", { actions.take(suggested) }, Modifier.alignByBaseline())
+                }
+            }
+            itemsIndexed(state.tasks, { _, t -> t.id }) { _, t -> TaskRow(t, actions, { editing = t }, Modifier.animateItem()) }
+            itemsIndexed(suggested, { _, e -> "suggested ${e.text}" }) { _, e -> SuggestedRow(e, actions, Modifier.animateItem()) }
+            item("add task") { AddTask(actions::add, Modifier.padding(horizontal = Pocket.margin)) }
+        } else {
+            item("add task") {
+                if (adding) AddTask(actions::add, Modifier.padding(horizontal = Pocket.margin), focus = true) else AddLink("Add a task") { adding = true }
+            }
+        }
+        if (state.summary != null) note()
+
+        if (state.marks.isNotEmpty()) {
+            item("marks title") { Label("Marked moments") }
+            itemsIndexed(state.marks, { _, m -> m.id }) { _, m -> MarkRow(m, actions, Modifier.animateItem()) }
         }
     }
     editing?.let { task ->
@@ -393,21 +409,165 @@ private fun Notes(state: DetailState, list: LazyListState, actions: DetailAction
 }
 
 @Composable
-private fun Label(text: String) = Text(
-    text, Modifier.padding(horizontal = Pocket.margin).padding(top = 28.dp, bottom = 4.dp).semantics { heading() }, style = Type.section, color = Pocket.colors.quiet,
+private fun Label(text: String, modifier: Modifier = Modifier) = Text(
+    text, modifier.padding(horizontal = Pocket.margin).padding(top = 28.dp, bottom = 4.dp).semantics { heading() }, style = Type.section, color = Pocket.colors.quiet,
 )
 
+/** Takes one quiet line until somebody wants it. */
 @Composable
-private fun NoteField(id: String, note: String, onChange: (String) -> Unit) {
+private fun AddLink(text: String, onClick: () -> Unit) {
+    val c = Pocket.colors
+    Row(
+        Modifier.padding(top = 4.dp, start = Pocket.margin - 10.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(start = 10.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Plus, null, Modifier.size(18.dp), tint = c.quiet)
+        Text(text, Modifier.padding(start = 10.dp), style = Type.body, color = c.quiet)
+    }
+}
+
+/** What stands on top before there is a brief. */
+@Composable
+private fun Invitation(state: DetailState, actions: DetailActions) {
+    val c = Pocket.colors
+    if (state.paragraphs.isEmpty()) return
+    if (state.local) {
+        Row(Modifier.padding(horizontal = Pocket.margin).padding(top = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Lock, null, Modifier.size(16.dp), tint = c.quiet)
+            Text("This recording never goes to Claude.", Modifier.padding(start = 8.dp), style = Type.meta, color = c.quiet)
+        }
+        return
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Pocket.margin).padding(top = 20.dp, bottom = 8.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).background(c.tint).padding(20.dp),
+    ) {
+        Text("Get the gist", Modifier.semantics { heading() }, style = Type.heading, color = c.ink)
+        if (state.summarizing != null) {
+            Writing(state.summarizing, actions, Modifier.padding(top = 4.dp))
+        } else {
+            Text("A short brief and the things to do. You see what is sent before anything leaves this phone.", Modifier.padding(top = 6.dp, bottom = 18.dp), style = Type.body, color = c.ink)
+            org.pocketlibre.android.ui.common.PrimaryButton("Summarise with Claude", actions::summarize, Modifier.fillMaxWidth())
+        }
+    }
+    SummaryProblem(state, actions)
+}
+
+@Composable
+private fun Writing(progress: Pair<Int, Int>, actions: DetailActions, modifier: Modifier = Modifier) {
+    val (step, steps) = progress
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (steps > 1) "Claude is reading, part ${(step + 1).coerceAtMost(steps)} of $steps" else "Claude is reading the transcript", Modifier.weight(1f), style = Type.label, color = Pocket.colors.action)
+        QuietButton("Stop", actions::stopSummary, color = Pocket.colors.quiet)
+    }
+}
+
+@Composable
+private fun SummaryProblem(state: DetailState, actions: DetailActions) {
+    if (state.summaryProblem == null || state.summarizing != null) return
+    Notice(state.summaryProblem, Modifier.padding(horizontal = Pocket.margin).padding(top = 12.dp), "Try again", onAction = actions::summarize, onDismiss = actions::dismissSummaryProblem)
+}
+
+/** Claude's brief: what it was about, then what matters, each with the moment it was said. */
+@Composable
+private fun Brief(state: DetailState, s: SummaryView, actions: DetailActions) {
+    val c = Pocket.colors
+    Column(Modifier.padding(top = 20.dp)) {
+        Text(s.recap, Modifier.padding(horizontal = Pocket.margin).semantics { contentDescription = "Summary. ${s.recap}" }, style = Type.brief, color = c.ink)
+        if (s.points.isNotEmpty()) Spacer(Modifier.height(12.dp))
+        s.points.forEach { p ->
+            Row(
+                Modifier.fillMaxWidth().then(if (p.timeMs == null) Modifier else Modifier.clickable(onClickLabel = "Listen", role = Role.Button) { actions.seek(p.timeMs, true) })
+                    .heightIn(min = 48.dp).padding(horizontal = Pocket.margin, vertical = 7.dp),
+            ) {
+                Box(Modifier.padding(top = 9.dp, end = 14.dp).size(6.dp).background(if (p.open) c.amber else c.action, CircleShape))
+                Text(
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        if (p.open) {
+                            pushStyle(androidx.compose.ui.text.SpanStyle(color = c.amber))
+                            append("Still open: ")
+                            pop()
+                        }
+                        append(p.text)
+                    },
+                    Modifier.weight(1f), style = Type.body, color = c.ink,
+                )
+                if (p.timeMs != null) Text(Clock.short(p.timeMs), Modifier.padding(start = 14.dp, top = 3.dp), style = Type.meta, color = c.action)
+            }
+        }
+        SummaryProblem(state, actions)
+        if (state.summarizing != null) {
+            Writing(state.summarizing, actions, Modifier.padding(start = Pocket.margin, end = 8.dp))
+        } else {
+            Row(Modifier.fillMaxWidth().padding(start = Pocket.margin, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (s.outdated) "By Claude, from an earlier transcript" else "By Claude", Modifier.weight(1f), style = Type.meta, color = if (s.outdated) c.amber else c.quiet)
+                if (!state.local) QuietButton("Write again", actions::summarize, color = c.quiet)
+            }
+        }
+        Hairline(Modifier.padding(horizontal = Pocket.margin))
+    }
+}
+
+/** Looks like the task it becomes, with a plus where the tick will be. */
+@Composable
+private fun SuggestedRow(e: SummaryEntry, actions: DetailActions, modifier: Modifier = Modifier) {
+    val c = Pocket.colors
+    val haptics = LocalHapticFeedback.current
+    Column(modifier) {
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = Pocket.margin), verticalAlignment = Alignment.Top) {
+            Box(
+                Modifier.padding(top = 2.dp).size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
+                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    actions.take(listOf(e))
+                }.semantics { contentDescription = "Add to tasks: ${e.text}" },
+                contentAlignment = Alignment.Center,
+            ) { Box(Modifier.size(26.dp).background(c.tint, CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Plus, null, Modifier.size(18.dp), tint = c.action) } }
+            Column(Modifier.weight(1f).heightIn(min = 52.dp).padding(start = 4.dp)) {
+                Text(e.text, Modifier.padding(top = 14.dp, bottom = 2.dp), style = Type.body, color = c.ink)
+                Text(
+                    "Suggested" + (e.timeMs?.let { " · Listen at ${Clock.short(it)}" } ?: ""),
+                    Modifier.then(if (e.timeMs == null) Modifier else Modifier.clickable(onClickLabel = "Listen") { actions.seek(e.timeMs, true) }).padding(top = 2.dp, bottom = 14.dp),
+                    style = Type.meta, color = c.quiet,
+                )
+            }
+        }
+        Hairline(Modifier.padding(start = 60.dp, end = Pocket.margin))
+    }
+}
+
+@Composable
+private fun MarkRow(m: Mark, actions: DetailActions, modifier: Modifier = Modifier) {
+    val c = Pocket.colors
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.clip(CircleShape).clickable(onClickLabel = "Listen", role = Role.Button) { actions.seek(m.timeMs, true) }
+                .heightIn(min = 48.dp).widthIn(min = 68.dp).padding(horizontal = 12.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) { Text(Clock.short(m.timeMs), style = Type.label, color = c.action) }
+        Text(
+            m.label.ifEmpty { "Add a word or two" }, Modifier.weight(1f).clickable(onClickLabel = "Edit") { actions.editMark(m) }.padding(vertical = 12.dp),
+            style = Type.body, color = if (m.label.isEmpty()) c.quiet else c.ink,
+        )
+    }
+}
+
+@Composable
+private fun NoteField(id: String, note: String, focus: Boolean, onChange: (String) -> Unit, onOpen: (Boolean) -> Unit) {
     val c = Pocket.colors
     var text by rememberSaveable(id) { mutableStateOf(note) }
     var focused by remember { mutableStateOf(false) }
+    val requester = remember { FocusRequester() }
     // A change from the Mac shows up here, unless someone is typing.
     LaunchedEffect(note) { if (!focused && note != text) text = note }
+    LaunchedEffect(Unit) { if (focus) requester.requestFocus() }
     BasicTextField(
         text, { text = it; onChange(it) },
-        Modifier.fillMaxWidth().padding(horizontal = Pocket.margin).heightIn(min = 104.dp).padding(vertical = 10.dp)
-            .onFocusChanged { focused = it.isFocused }.semantics { contentDescription = "Your notes" },
+        Modifier.fillMaxWidth().padding(horizontal = Pocket.margin).heightIn(min = 48.dp).padding(vertical = 10.dp).focusRequester(requester)
+            .onFocusChanged {
+                // Stays open while someone types, even with nothing written, and folds up again when left empty.
+                if (it.isFocused) onOpen(true) else if (focused && text.isBlank()) onOpen(false)
+                focused = it.isFocused
+            }.semantics { contentDescription = "Your notes" },
         textStyle = Type.body.copy(color = c.ink), cursorBrush = SolidColor(c.action), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
         decorationBox = { inner ->
             Box {
@@ -416,50 +576,6 @@ private fun NoteField(id: String, note: String, onChange: (String) -> Unit) {
             }
         },
     )
-}
-
-@Composable
-private fun SummaryBlock(state: DetailState, actions: DetailActions) {
-    val c = Pocket.colors
-    Column(Modifier.padding(top = 32.dp)) {
-        Hairline(Modifier.padding(horizontal = Pocket.margin))
-        val s = state.summary
-        if (state.summarizing != null) {
-            val (step, steps) = state.summarizing
-            Row(Modifier.padding(start = Pocket.margin, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (steps > 1) "Claude is reading, part ${(step + 1).coerceAtMost(steps)} of $steps" else "Claude is reading the transcript", Modifier.weight(1f), style = Type.label, color = c.action)
-                QuietButton("Stop", actions::stopSummary, color = c.quiet)
-            }
-        } else if (state.summaryProblem != null) {
-            Notice(state.summaryProblem, Modifier.padding(horizontal = Pocket.margin, vertical = 16.dp), "Try again", onAction = actions::summarize, onDismiss = actions::dismissSummaryProblem)
-        } else if (s == null) {
-            SecondaryButton("Summarise with Claude", actions::summarize, Modifier.padding(horizontal = Pocket.margin).padding(top = 20.dp).fillMaxWidth(), enabled = !state.local)
-            Text(
-                if (state.local) "Off, because this recording never goes to Claude." else "Optional. You'll see what is sent before anything leaves your phone.",
-                Modifier.padding(horizontal = Pocket.margin).padding(top = 10.dp), style = Type.meta, color = c.quiet,
-            )
-        }
-        if (s != null) {
-            Label("Summary by Claude")
-            if (s.outdated) Text("Written from an earlier transcript.", Modifier.padding(horizontal = Pocket.margin).padding(bottom = 6.dp), style = Type.meta, color = c.amber)
-            Text(s.recap, Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
-            s.sections.forEach { (title, entries) ->
-                Label(title)
-                entries.forEach { e ->
-                    Row(Modifier.fillMaxWidth().padding(start = Pocket.margin, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                            Text(e.text, style = Type.body, color = c.ink)
-                            if (e.timeMs != null) Text("Listen at ${Clock.short(e.timeMs)}", Modifier.clickable { actions.seek(e.timeMs, true) }.padding(vertical = 4.dp), style = Type.meta, color = c.action)
-                        }
-                        if (e.action) {
-                            if (e.taken) Icon(Icons.Check, "Added to tasks", Modifier.padding(12.dp), tint = c.quiet) else ToolButton(Icons.Plus, "Add to tasks", { actions.take(e) }, tint = c.action)
-                        }
-                    }
-                }
-            }
-            if (state.summarizing == null && !state.local) QuietButton("Write it again", actions::summarize, Modifier.padding(start = 8.dp, top = 8.dp))
-        }
-    }
 }
 
 // ---- Transcript ----

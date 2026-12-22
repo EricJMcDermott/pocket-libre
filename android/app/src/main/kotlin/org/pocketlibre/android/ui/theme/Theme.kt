@@ -80,6 +80,8 @@ object Type {
     val screen = TextStyle(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.4).sp)
     val heading = TextStyle(fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.2).sp)
     val title = TextStyle(fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium)
+    /** For the one text on a page that is there to be read first. */
+    val brief = TextStyle(fontSize = 18.sp, lineHeight = 27.sp)
     val body = TextStyle(fontSize = 16.sp, lineHeight = 24.sp)
     val label = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
     val meta = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontFeatureSettings = TABULAR)
