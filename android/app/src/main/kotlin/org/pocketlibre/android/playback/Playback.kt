@@ -66,6 +66,7 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, player).setSessionActivity(open).build()
     }
 
+    @OptIn(UnstableApi::class)
     override fun onGetSession(info: MediaSession.ControllerInfo) =
         // Other apps may control playback through the system; they can't connect to browse.
         session.takeIf { info.packageName == packageName || info.isTrusted }

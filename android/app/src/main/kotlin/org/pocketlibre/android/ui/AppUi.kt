@@ -266,9 +266,10 @@ private fun LibraryRoute(graph: Graph, nav: NavHostController) {
 @Composable
 private fun Delete(graph: Graph, ids: List<String>, onDismiss: () -> Unit, onDelete: (Boolean) -> Unit) {
     var onRecorder by remember { mutableStateOf(false) }
+    val settings by graph.prefs.settings.collectAsStateWithLifecycle()
     LaunchedEffect(ids) { onRecorder = ids.any { graph.library.dao.sourcesOf(it).isNotEmpty() } }
     Sheet(onDismiss, if (ids.size == 1) "Delete this recording?" else "Delete ${ids.size} recordings?") {
-        DeleteSheet(ids.size, onRecorder, graph.prefs.settings.value.hubName, onDelete, onDismiss)
+        DeleteSheet(ids.size, onRecorder, settings.hubName, onDelete, onDismiss)
     }
 }
 

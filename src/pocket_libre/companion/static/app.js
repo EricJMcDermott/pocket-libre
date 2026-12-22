@@ -16,6 +16,8 @@ function h(tag, props, ...children) {
   return e;
 }
 
+const fill = (e, ...children) => e.replaceChildren(...children.flat().filter(Boolean));
+
 async function api(path, body) {
   const r = await fetch("/api/" + path, body === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json", "X-Pocket-Libre": "1" }, body: JSON.stringify(body),
@@ -275,7 +277,7 @@ function renderEmpty() {
 let asking = null;
 function ask(...content) {
   clearInterval(asking);
-  dialog.replaceChildren(...content);
+  fill(dialog, ...content);
   if (!dialog.open) dialog.showModal();
 }
 dialog.addEventListener("close", () => { if (asking) { clearInterval(asking); asking = null; api("pair", { action: "close" }).catch(() => {}); } });
@@ -288,7 +290,7 @@ async function connect() {
     if (v.state === state) return;
     state = v.state;
     if (v.state === "open") {
-      dialog.replaceChildren(h("h1", {}, "Connect a phone"),
+      fill(dialog, h("h1", {}, "Connect a phone"),
         v.address ? [
           h("p", {}, "On the phone, open Pocket Libre, then Settings, “Your Mac” and “Scan the code”."),
           h("img", { class: "qr", alt: "Code to scan with the phone", src: "/api/qr?" + Date.now() }),
@@ -298,7 +300,7 @@ async function connect() {
         h("div", { class: "buttons" }, h("button", { onclick: () => dialog.close() }, "Cancel")));
     } else if (v.state === "asking") {
       const answer = (action) => async () => show(await api("pair", { action, id: v.id }));
-      dialog.replaceChildren(h("h1", {}, `Allow “${v.name}”?`), h("p", {}, "It will be able to read and change the notes on this Mac. Only allow it if this is your phone."),
+      fill(dialog, h("h1", {}, `Allow “${v.name}”?`), h("p", {}, "It will be able to read and change the notes on this Mac. Only allow it if this is your phone."),
         h("div", { class: "buttons" }, h("button", { class: "main", onclick: answer("allow") }, "Allow"), h("button", { onclick: answer("decline") }, "Don't allow")));
     } else if (v.state === "approved") {
       dialog.close();
@@ -307,7 +309,7 @@ async function connect() {
     } else if (v.state === "declined") {
       dialog.close();
     } else {
-      dialog.replaceChildren(h("h1", {}, "The code has expired"), h("p", {}, "A code works for five minutes and only once."),
+      fill(dialog, h("h1", {}, "The code has expired"), h("p", {}, "A code works for five minutes and only once."),
         h("div", { class: "buttons" }, h("button", { class: "main", onclick: connect }, "New code"), h("button", { onclick: () => dialog.close() }, "Close")));
     }
   };

@@ -130,15 +130,16 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
     }
     @Test fun selecting() = shot("06-library-selecting") { LibraryScreen(Samples.library.copy(selection = setOf("1", "3")), object : LibraryActions {}) }
 
+    private val stopped = mutableStateOf(PlaybackState())
     @Test fun transcript() = shot("10-transcript") { DetailScreen(Samples.detail.copy(startOnNotes = false), still, Samples.peaks, object : DetailActions {}) }
     @Test fun notes() = shot("11-notes") { DetailScreen(Samples.detail, still, Samples.peaks, object : DetailActions {}) }
     @Test fun summary() = shot("12-summary") { DetailScreen(Samples.summarized.copy(tasks = emptyList(), marks = emptyList(), note = ""), still, Samples.peaks, object : DetailActions {}) }
     @Test fun working() = shot("13-working") {
-        DetailScreen(DetailState("2", "Tuesday 11:05", "22 December 2026, 11:05 · 8 min", 480_000, work = Work("j", "Transcribing", 0.42f), language = "Detect automatically"), mutableStateOf(PlaybackState()), Samples.peaks, object : DetailActions {})
+        DetailScreen(DetailState("2", "Tuesday 11:05", "22 December 2026, 11:05 · 8 min", 480_000, work = Work("j", "Transcribing", 0.42f), language = "Detect automatically"), stopped, Samples.peaks, object : DetailActions {})
     }
-    @Test fun audioOnly() = shot("14-audio-only") { DetailScreen(DetailState("2", "Tuesday 11:05", "22 December 2026, 11:05 · 8 min", 480_000), mutableStateOf(PlaybackState()), Samples.peaks, object : DetailActions {}) }
+    @Test fun audioOnly() = shot("14-audio-only") { DetailScreen(DetailState("2", "Tuesday 11:05", "22 December 2026, 11:05 · 8 min", 480_000), stopped, Samples.peaks, object : DetailActions {}) }
     @Test fun failed() = shot("15-failed") {
-        DetailScreen(DetailState("2", "Tuesday 11:05", "22 December 2026, 11:05 · 8 min", 480_000, work = Work("j", "This didn't work. The recording itself is safe.", null, failed = true)), mutableStateOf(PlaybackState()), Samples.peaks, object : DetailActions {})
+        DetailScreen(DetailState("2", "Tuesday 11:05", "22 December 2026, 11:05 · 8 min", 480_000, work = Work("j", "This didn't work. The recording itself is safe.", null, failed = true)), stopped, Samples.peaks, object : DetailActions {})
     }
 
     @Test fun lineSheet() = sheet("20-correct", "Correct this line") { LineSheet(Samples.paragraphs[1].lines[2], Samples.voices, {}) { _, _, _ -> } }
