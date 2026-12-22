@@ -1,5 +1,7 @@
-PocketLibre-Android.apk.part-aa
-PocketLibre-Android.apk.part-ab
-PocketLibre-Android.apk.part-ac
-PocketLibre-Android.apk.part-ad
-PocketLibre-Android.apk.part-ae
+Pochette-Android.apk.part-aa
+Pochette-Android.apk.part-ab
+Pochette-Android.apk.part-ac
+Pochette-Android.apk.part-ad
+Pochette-Android.apk.part-ae
+Pochette-Android.apk.part-af
+Pochette-Android.apk.part-ag
