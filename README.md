@@ -20,6 +20,11 @@ pip install -e . && pocket-libre setup && pocket-libre web
 <!-- Screenshot: the web UI dashboard showing device battery, storage, and the
      recording library. Add as docs/screenshot-dashboard.png and link here. -->
 
+**On an Android phone:** [Pochette](docs/INSTALL.md) does all of this without a
+computer, and has a small companion for the Mac. See
+[how to install it](docs/INSTALL.md), [how to build it](docs/BUILDING.md) and
+[what has been tested](docs/TESTING.md).
+
 ---
 
 ## Why

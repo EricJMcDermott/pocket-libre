@@ -1,0 +1,90 @@
+# Building Pochette
+
+The Android app is in `android/`: `:core` is plain Kotlin (recorder protocol,
+transcripts, Claude, sync) and `:app` is the app. The Mac companion is
+`src/pocket_libre/companion/`, standard-library Python, installed by
+`desktop/install.sh`.
+
+## What you need
+
+- JDK 21
+- Android SDK with `platforms;android-36`, `build-tools;36.0.0`,
+  `ndk;28.2.13676358` and `cmake;3.31.6`, and
+  `android/local.properties` with `sdk.dir=/path/to/sdk`
+- About 10 GB of free disk space
+
+```bash
+cd android
+./gradlew :app:fetchDeps          # native sources and models, checked by SHA-256
+./gradlew :core:test :app:testDebugUnitTest :app:lintRelease
+./gradlew :app:assembleRelease
+```
+
+The app is then `app/build/outputs/apk/release/app-release.apk`, or
+`app-release-unsigned.apk` without a key.
+
+## Signing
+
+```properties
+# keystore.properties, outside the repository
+storeFile=/path/to/release.jks
+storePassword=…
+keyAlias=…
+keyPassword=…
+```
+
+```bash
+export POCKETLIBRE_KEYSTORE_PROPERTIES=/path/to/keystore.properties
+```
+
+Pochette's releases are signed with a private key made for this app. The
+certificate's SHA-256 is
+`461630ccf560ba0267f9b02859b5eb28dfd7e31b3e76fd2b4f9160a8218e3ef1`.
+
+**Keep the key file and its password.** Android installs an update over the app
+only if it carries the same signature. Without the key, everybody has to
+uninstall first, and that deletes their recordings. Keep a second copy somewhere
+private, never in this repository.
+
+To check a finished app:
+
+```bash
+B=$ANDROID_HOME/build-tools/36.0.0
+$B/apksigner verify -v --print-certs Pochette-Android.apk
+$B/zipalign -c -P 16 4 Pochette-Android.apk     # 16 KB memory pages
+$B/aapt2 dump badging Pochette-Android.apk
+```
+
+Release shrinking (R8) is off on purpose: nearly all of the size is the model,
+and shrinking can break the native bridges in ways only a phone shows.
+
+## What is inside
+
+Everything that isn't a Maven artifact is pinned by address and SHA-256 in
+[`android/deps.properties`](../android/deps.properties). Maven versions are in
+`android/gradle/libs.versions.toml`.
+
+| Part | Version | Licence |
+| --- | --- | --- |
+| whisper.cpp | 1.9.6 | MIT |
+| Whisper large-v3-turbo, `q5_0` | `ggerganov/whisper.cpp` at `5359861c` | MIT |
+| Silero voice detection | 5.1.2 | MIT |
+| sherpa-onnx (with ONNX Runtime) | 1.13.8 | Apache 2.0 (MIT) |
+| pyannote segmentation 3.0 | sherpa-onnx's conversion | MIT |
+| CAM++ speaker embedding | 3D-Speaker, zh/en 16 kHz | Apache 2.0 |
+| AndroidX, Compose, Room, Media3 | see the version catalogue | Apache 2.0 |
+| Kotlin, coroutines, serialization | see the version catalogue | Apache 2.0 |
+| OkHttp, ZXing | see the version catalogue | Apache 2.0 |
+| Python for the companion | 3.12.16, `python-build-standalone` 20261215 | PSF |
+
+The licence texts are in the app under **Settings, Open-source licences**.
+
+## A note on speed
+
+`q5_0` is the published file of this model at this size. whisper.cpp has faster
+ARM code for some other formats, `q5_K` among them. In a comparison on a server
+(see [TESTING.md](TESTING.md)) `q5_K` was about four times as fast at the same
+size with the same accuracy. Nobody publishes that file, so it would have to be
+made with whisper.cpp's `quantize` from the full model and hosted. Whether the
+gain is as large on a phone hasn't been measured. A file made that way can be
+tried in the app today, under **Speech model, Add your own model**.
