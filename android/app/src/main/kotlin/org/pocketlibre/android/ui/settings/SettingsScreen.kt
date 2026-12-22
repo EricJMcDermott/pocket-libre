@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.pocketlibre.android.data.ModelChoice
 import org.pocketlibre.android.data.Settings
@@ -34,6 +35,10 @@ import org.pocketlibre.android.ui.common.LineField
 import org.pocketlibre.android.ui.common.LinkRow
 import org.pocketlibre.android.ui.common.Notice
 import org.pocketlibre.android.ui.common.PochetteMark
+import org.pocketlibre.android.ui.common.ToolButton
+import org.pocketlibre.android.ui.common.Tag
+import org.pocketlibre.android.ui.common.NewTag
+import org.pocketlibre.android.ui.common.Icons
 import org.pocketlibre.android.ui.common.PrimaryButton
 import org.pocketlibre.android.ui.common.QuietButton
 import org.pocketlibre.android.ui.common.ScreenTitle
@@ -59,6 +64,7 @@ data class SettingsView(
     val checkingKey: Boolean = false,
     /** The outcome of the last check: whether it worked, and what to say. */
     val keyResult: Pair<Boolean, String>? = null,
+    val tags: List<Tag> = emptyList(),
 )
 
 interface SettingsActions {
@@ -68,6 +74,8 @@ interface SettingsActions {
     fun mac() {}
     fun claude() {}
     fun licences() {}
+    fun addTag(name: String) {}
+    fun deleteTag(tag: Tag) {}
     fun importModel() {}
     fun saveKey(key: String) {}
     fun checkKey() {}
@@ -89,7 +97,7 @@ fun SettingsScreen(state: SettingsView, actions: SettingsActions) {
     var model by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         TopBar(actions::back)
-        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding()) {
             ScreenTitle("Settings")
             SectionLabel("Connections")
             LinkRow("Your Pocket", actions::recorder, value = state.recorder ?: "Not connected")
@@ -100,6 +108,14 @@ fun SettingsScreen(state: SettingsView, actions: SettingsActions) {
             ToggleRow("Tell speakers apart", s.speakers, { on -> actions.change { it.copy(speakers = on) } }, detail = "Voices are compared within one recording and not remembered")
             LinkRow("Language", { language = true }, value = Words.language(s.language))
             LinkRow("Quality", { model = true }, value = s.model.title())
+            SectionLabel("Tags")
+            state.tags.forEach { t ->
+                Row(Modifier.fillMaxWidth().padding(start = Pocket.margin, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(t.name, Modifier.weight(1f), style = Type.title.copy(fontWeight = FontWeight.Normal), color = c.ink)
+                    ToolButton(Icons.Close, "Delete the tag ${t.name}", { actions.deleteTag(t) }, tint = c.quiet)
+                }
+            }
+            NewTag(actions::addTag, Modifier.padding(horizontal = Pocket.margin))
             SectionLabel("About")
             Row(Modifier.padding(horizontal = Pocket.margin, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 PochetteMark(44.dp)

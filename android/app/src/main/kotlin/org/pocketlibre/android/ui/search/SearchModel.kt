@@ -37,6 +37,7 @@ class SearchModel(private val library: Library) : ViewModel() {
 
     private fun label(kind: String) = when (kind) {
         "note" -> "Note"
+        "tag" -> "Tag"
         "speaker" -> "Speaker"
         "task" -> "Task"
         "summary" -> "Summary"

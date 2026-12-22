@@ -18,6 +18,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -38,6 +39,7 @@ import org.pocketlibre.android.ui.ask.ConsentSheet
 import org.pocketlibre.android.ui.common.BottomBar
 import org.pocketlibre.android.ui.common.MiniPlayer
 import org.pocketlibre.android.ui.common.SheetBody
+import org.pocketlibre.android.ui.common.TagSheet
 import org.pocketlibre.android.ui.common.Words
 import org.pocketlibre.android.ui.detail.ConflictSheet
 import org.pocketlibre.android.ui.detail.DeleteSheet
@@ -140,6 +142,13 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
     }
     @Test fun selecting() = shot("06-library-selecting") { LibraryScreen(Samples.library.copy(selection = setOf("1", "3")), object : LibraryActions {}) }
 
+    @Test fun filtered() = shot("07-library-filtered") {
+        Column { LibraryScreen(Samples.filtered, object : LibraryActions {}, Modifier.weight(1f)); BottomBar(false, {}, {}) }
+    }
+    @Test fun filteredNothing() = shot("08-library-filtered-nothing") {
+        Column { LibraryScreen(Samples.filtered.copy(groups = emptyList()), object : LibraryActions {}, Modifier.weight(1f)); BottomBar(false, {}, {}) }
+    }
+
     private val stopped = mutableStateOf(PlaybackState())
     @Test fun transcript() = shot("10-transcript") { DetailScreen(Samples.detail.copy(startOnNotes = false), still, Samples.peaks, object : DetailActions {}) }
     @Test fun finding() = shot("16-find", {
@@ -172,6 +181,8 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
         ConflictSheet(listOf(ConflictRow("recording", "1", "note", "1", "Fitting in the week of the 14th.", "Fitting after the 14th, call first.", true, 3)), "Marta's MacBook") { _, _ -> }
     }
 
+    @Test fun tagSheet() = sheet("25-tags", "Tags") { TagSheet(Samples.tags.map { it.copy(on = it.id != "work") }, {}, {}) }
+
     @Test fun tasks() = shot("30-tasks") {
         Column {
             Box(Modifier.weight(1f)) {
@@ -203,9 +214,12 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
         RecorderScreen(RecorderView(Step.PAIRED, name = "PKT01_1234", status = "Fetching recording 2 of 3", busy = true, progress = 0.6f, battery = 12, free = "48.2 GB", lastSync = "Yesterday, 18:20", removed = 2), object : RecorderActions {})
     }
 
-    @Test fun settings() = shot("60-settings") {
-        SettingsScreen(SettingsView(Settings(hasAiKey = true, language = "de"), "PKT01_1234", "Marta's MacBook", used = "42 recordings, 1.2 GB of audio on this phone.", version = org.pocketlibre.android.BuildConfig.VERSION_NAME), object : SettingsActions {})
-    }
+    private val settings = SettingsView(
+        Settings(hasAiKey = true, language = "de"), "PKT01_1234", "Marta's MacBook", used = "42 recordings, 1.2 GB of audio on this phone.",
+        version = org.pocketlibre.android.BuildConfig.VERSION_NAME, tags = Samples.tags,
+    )
+    @Test fun settings() = shot("60-settings") { SettingsScreen(settings, object : SettingsActions {}) }
+    @Test fun settingsTags() = shot("64-settings-tags", { rule.onNodeWithContentDescription("New tag").performScrollTo() }) { SettingsScreen(settings, object : SettingsActions {}) }
     @Test fun quality() = sheet("61-quality", "Quality") { ModelSheet(SettingsView(), {}, {}) }
     @Test fun claude() = shot("62-claude") { ClaudeScreen(SettingsView(), object : SettingsActions {}) }
     @Test fun claudeKey() = shot("63-claude-key") { ClaudeScreen(SettingsView(Settings(hasAiKey = true), keyResult = true to "Your key works."), object : SettingsActions {}) }

@@ -3,6 +3,7 @@ package org.pocketlibre.android.data
 import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -10,6 +11,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -63,6 +66,16 @@ interface LibraryDao {
     @Upsert suspend fun upsert(task: TaskRow)
     @Query("DELETE FROM task WHERE id = :id") suspend fun deleteTask(id: String)
     @Query("DELETE FROM task WHERE recordingId = :id") suspend fun deleteTasksOf(id: String)
+
+    @Query("SELECT * FROM tag ORDER BY createdAt, name") fun tags(): Flow<List<TagRow>>
+    @Query("SELECT * FROM tag ORDER BY createdAt, name") suspend fun allTags(): List<TagRow>
+    @Insert suspend fun insert(tag: TagRow)
+    @Query("DELETE FROM tag WHERE id = :id") suspend fun deleteTag(id: String)
+    @Query("SELECT * FROM recording_tag") fun recordingTags(): Flow<List<RecordingTag>>
+    @Query("SELECT recordingId FROM recording_tag WHERE tagId = :id") suspend fun taggedWith(id: String): List<String>
+    @Query("SELECT t.* FROM tag t JOIN recording_tag r ON r.tagId = t.id WHERE r.recordingId = :id ORDER BY t.createdAt, t.name") suspend fun tagsOf(id: String): List<TagRow>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(link: RecordingTag)
+    @Delete suspend fun delete(link: RecordingTag)
 
     @Query("SELECT * FROM summary WHERE recordingId = :id ORDER BY createdAt DESC LIMIT 1") fun summaryFlow(id: String): Flow<SummaryRow?>
     @Query("SELECT * FROM summary WHERE recordingId = :id ORDER BY createdAt DESC LIMIT 1") suspend fun summary(id: String): SummaryRow?
@@ -148,9 +161,9 @@ interface SyncDao {
     entities = [
         Recording::class, SourceMap::class, SegmentRow::class, SpeakerRow::class, BookmarkRow::class, TaskRow::class,
         SummaryRow::class, ChatThread::class, ChatMessage::class, JobRow::class, RecorderRow::class, OutboxRow::class,
-        SyncField::class, Tombstone::class, ConflictRow::class, SearchRow::class,
+        SyncField::class, Tombstone::class, ConflictRow::class, SearchRow::class, TagRow::class, RecordingTag::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class Db : RoomDatabase() {
@@ -160,6 +173,28 @@ abstract class Db : RoomDatabase() {
     abstract fun sync(): SyncDao
 
     companion object {
-        fun open(context: Context): Db = Room.databaseBuilder(context, Db::class.java, "library.db").build()
+        fun open(context: Context, name: String = "library.db"): Db =
+            Room.databaseBuilder(context, Db::class.java, name).addMigrations(TAGS).addCallback(FirstTags).build()
+
+        /** 1.1.0 adds tags, next to everything that was there. */
+        private val TAGS = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `tag` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `recording_tag` (`recordingId` TEXT NOT NULL, `tagId` TEXT NOT NULL, PRIMARY KEY(`recordingId`, `tagId`), " +
+                        "FOREIGN KEY(`recordingId`) REFERENCES `recording`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                        "FOREIGN KEY(`tagId`) REFERENCES `tag`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_recording_tag_tagId` ON `recording_tag` (`tagId`)")
+                seed(db)
+            }
+        }
+
+        /** Two tags to start with. Once only: deleted ones don't come back. */
+        object FirstTags : Callback() {
+            override fun onCreate(db: SupportSQLiteDatabase) = seed(db)
+        }
+
+        private fun seed(db: SupportSQLiteDatabase) = db.execSQL("INSERT INTO tag (id, name, createdAt) VALUES ('personal', 'Personal', 0), ('work', 'Work', 1)")
     }
 }

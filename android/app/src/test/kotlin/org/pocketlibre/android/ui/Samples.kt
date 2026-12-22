@@ -10,6 +10,7 @@ import org.pocketlibre.android.ui.detail.Paragraph
 import org.pocketlibre.android.ui.detail.SummaryEntry
 import org.pocketlibre.android.ui.detail.SummaryView
 import org.pocketlibre.android.ui.detail.Voice
+import org.pocketlibre.android.ui.common.Tag
 import org.pocketlibre.android.ui.library.Activity
 import org.pocketlibre.android.ui.library.LibraryState
 import org.pocketlibre.android.ui.library.LineKind
@@ -23,23 +24,29 @@ import kotlin.math.sin
 
 /** Invented conversations, for pictures in tests only. */
 object Samples {
+    val tags = listOf(Tag("personal", "Personal"), Tag("work", "Work"), Tag("house", "House"), Tag("book", "Book"))
+    private fun on(vararg ids: String) = tags.map { it.copy(on = it.id in ids) }
     val library = LibraryState(
         groups = listOf(
             "Today" to listOf(
-                RecordingRow("1", "Kitchen plans with Marta", "14:32 · 32 min", "The oak for the worktop arrives on the ninth, so the fitting moves to the week after."),
+                RecordingRow("1", "Kitchen plans with Marta", "14:32 · 32 min · Personal · House", "The oak for the worktop arrives on the ninth, so the fitting moves to the week after."),
                 RecordingRow("2", "Tuesday 11:05", "11:05 · 8 min", "Transcribing", LineKind.WORKING, 0.42f),
             ),
             "Yesterday" to listOf(
                 RecordingRow("3", "Gespräch mit der Gärtnerei", "16:10 · 1 h 04 min", "Die Hecke braucht vor allem im ersten Sommer viel Wasser.", playing = true),
-                RecordingRow("4", "Doctor, follow-up", "09:20 · 14 min", "Take the tablets with food, and come back in six weeks.", local = true),
+                RecordingRow("4", "Doctor, follow-up", "09:20 · 14 min · Personal", "Take the tablets with food, and come back in six weeks.", local = true),
             ),
             "12 December" to listOf(
-                RecordingRow("5", "Chiamata con il falegname", "18:45 · 21 min", "Il tavolo è pronto, manca soltanto la vernice."),
+                RecordingRow("5", "Chiamata con il falegname", "18:45 · 21 min · House", "Il tavolo è pronto, manca soltanto la vernice."),
                 RecordingRow("6", "Saturday 10:12", "10:12 · 48 sec", "No speech in this one", LineKind.QUIET),
                 RecordingRow("7", "Book club", "20:00 · 1 h 32 min", "There isn't enough free space on this phone.", LineKind.PROBLEM),
             ),
         ),
-        paired = true,
+        paired = true, tags = tags,
+    )
+    val filtered = library.copy(
+        groups = library.groups.map { (day, rows) -> day to rows.filter { "House" in it.meta }.map { it.copy(meta = it.meta.replace(" · House", "")) } }.filter { it.second.isNotEmpty() },
+        tags = on("house"),
     )
     val fetching = library.copy(activity = Activity("Fetching recording 2 of 3", 0.61f))
 
@@ -64,7 +71,7 @@ object Samples {
         id = "1", title = "Kitchen plans with Marta", meta = "22 December 2026, 14:32 · 32 min", durationMs = 1_931_000, positionMs = 52_000,
         note = "Fitting in the week of the 14th.\nBring the sample of the floor tile next time.",
         paragraphs = paragraphs, voices = voices, marks = listOf(Mark("m1", 48_000, "Price for the taps"), Mark("m2", 932_000, "")), tasks = tasks,
-        complete = true, language = "English", startOnNotes = true,
+        complete = true, language = "English", startOnNotes = true, tags = on("personal", "house"),
     )
     /** Someone thinking aloud on a walk. */
     val solo = DetailState(
@@ -75,7 +82,7 @@ object Samples {
             p("c", 0, "Speaker 1", 48_000, "The brother only needs one scene.", "He's in the kitchen, he makes coffee, and he doesn't ask. That says more than the whole argument did.", opens = false),
             p("d", 0, "Speaker 1", 81_000, "And call the archive on Monday about the photographs.", opens = false),
         ),
-        voices = listOf(Voice("v0", "Speaker 1", false, 0)), complete = true, language = "English",
+        voices = listOf(Voice("v0", "Speaker 1", false, 0)), complete = true, language = "English", tags = on("book"),
     )
     /** Paragraphs as long as they get, with the word looked for at the end of one far down. */
     val long = solo.copy(paragraphs = List(30) { i ->

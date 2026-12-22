@@ -71,6 +71,8 @@ import org.pocketlibre.android.ui.ask.contents
 import org.pocketlibre.android.ui.common.BottomBar
 import org.pocketlibre.android.ui.common.MiniPlayer
 import org.pocketlibre.android.ui.common.Sheet
+import org.pocketlibre.android.ui.common.Tag
+import org.pocketlibre.android.ui.common.TagSheet
 import org.pocketlibre.android.ui.detail.ConflictSheet
 import org.pocketlibre.android.ui.detail.DeleteSheet
 import org.pocketlibre.android.ui.detail.DetailActions
@@ -249,6 +251,7 @@ private fun LibraryRoute(graph: Graph, nav: NavHostController) {
         override fun play(id: String) = m.play(id)
         override fun select(id: String) = m.select(id)
         override fun clearSelection() = m.clearSelection()
+        override fun show(tag: String?) = m.show(tag)
         override fun askSelected() { val ids = m.selected; m.clearSelection(); nav.to("ask/" + ids.sorted().joinToString(",")) }
         override fun deleteSelected() { deleting = m.selected }
         override fun search() = nav.to("search")
@@ -304,6 +307,7 @@ private fun DetailRoute(graph: Graph, nav: NavHostController, id: String, at: Lo
     var line by remember { mutableStateOf<Line?>(null) }
     var voice by remember { mutableStateOf<String?>(null) }
     var mark by remember { mutableStateOf<Mark?>(null) }
+    var tagging by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var language by remember { mutableStateOf(false) }
@@ -333,6 +337,7 @@ private fun DetailRoute(graph: Graph, nav: NavHostController, id: String, at: Lo
         override fun editMark(mark_: Mark) { mark = mark_ }
         override fun editLine(l: Line) { line = l }
         override fun editVoice(voiceId: String) { voice = voiceId }
+        override fun tag() { tagging = true }
         override fun export() { exporting = true }
         override fun ask() = nav.to("ask/$id")
         override fun summarize() { if (graph.prefs.settings.value.hasAiKey) m.planSummary() else nav.to("claude") }
@@ -358,6 +363,7 @@ private fun DetailRoute(graph: Graph, nav: NavHostController, id: String, at: Lo
     voice?.let { vid -> state.voices.firstOrNull { it.id == vid } }?.let { v ->
         Sheet({ voice = null }, "Who is this?") { VoiceSheet(v, state.voices.filter { it.id != v.id }, { voice = null; m.nameVoice(v, it) }) { voice = null; m.mergeVoices(v, it) } }
     }
+    if (tagging) Sheet({ tagging = false }, "Tags") { TagSheet(state.tags, m::tag, m::newTag) }
     mark?.let { b -> Sheet({ mark = null }, "Marked at ${Clock.short(b.timeMs)}") { MarkSheet(b, { mark = null; m.renameMark(b, it) }) { mark = null; m.deleteMark(b) } } }
     if (language) Sheet({ language = false }, "Language of this recording") { LanguageChoice(state.languageTag) { tag -> language = false; m.setLanguage(tag, state.complete || state.silent) } }
     if (again) Sheet({ again = false }, "Transcribe again?") { AgainSheet({ again = false; m.transcribe() }) { again = false } }
@@ -469,6 +475,8 @@ private fun SettingsRoute(graph: Graph, nav: NavHostController, claude: Boolean 
     val actions = object : SettingsActions {
         override fun back() { nav.popBackStack() }
         override fun change(change: (org.pocketlibre.android.data.Settings) -> org.pocketlibre.android.data.Settings) = m.change(change)
+        override fun addTag(name: String) = m.addTag(name)
+        override fun deleteTag(tag: Tag) = m.deleteTag(tag)
         override fun recorder() = nav.to("recorder")
         override fun mac() = nav.to("mac")
         override fun claude() = nav.to("claude")

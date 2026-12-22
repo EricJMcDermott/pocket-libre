@@ -15,9 +15,12 @@ import org.pocketlibre.android.Graph
 import org.pocketlibre.android.data.JobRow
 import org.pocketlibre.android.data.Recording
 import org.pocketlibre.android.data.RecorderRow
+import org.pocketlibre.android.data.RecordingTag
+import org.pocketlibre.android.data.TagRow
 import org.pocketlibre.android.recorder.Phase
 import org.pocketlibre.android.recorder.RecorderState
 import org.pocketlibre.android.recorder.Trouble
+import org.pocketlibre.android.ui.common.Tag
 import org.pocketlibre.android.ui.common.Words
 import org.pocketlibre.android.ui.tasks.TaskActions
 import org.pocketlibre.android.ui.tasks.TaskItem
@@ -34,21 +37,25 @@ fun RecorderState.words(): String = when (phase) {
 fun RecorderState.fraction(): Float? = transfer?.takeIf { it.total > 0 }?.let { (it.received.toFloat() / it.total).coerceIn(0f, 1f) }
 
 /** Everything the list shows, from everything it depends on. */
-fun libraryState(recordings: List<Recording>, jobs: List<JobRow>, recorder: RecorderRow?, state: RecorderState, playingId: String?, selection: Set<String>): LibraryState {
+fun libraryState(recordings: List<Recording>, jobs: List<JobRow>, recorder: RecorderRow?, state: RecorderState, playingId: String?, selection: Set<String>, tags: List<TagRow> = emptyList(), links: List<RecordingTag> = emptyList(), filter: String? = null): LibraryState {
     val work = jobs.filter { it.kind == JobRow.TRANSCRIBE }.associateBy { it.recordingId }
     val problem = state.problem?.let(Words::trouble)
+    val shown = tags.firstOrNull { it.id == filter }
+    val named = links.groupBy({ it.recordingId }) { it.tagId }.mapValues { (_, ids) -> tags.filter { it.id in ids } }
+    val visible = if (shown == null) recordings else recordings.filter { r -> named[r.id].orEmpty().any { it.id == shown.id } }
     return LibraryState(
-        groups = recordings.groupBy { Words.day(it.startedAt) }.map { (day, rows) -> day to rows.map { row(it, work[it.id], it.id == playingId) } },
+        groups = visible.groupBy { Words.day(it.startedAt) }.map { (day, rows) -> day to rows.map { row(it, work[it.id], it.id == playingId, named[it.id].orEmpty().filter { t -> t.id != shown?.id }) } },
         paired = recorder?.confirmed == true,
         activity = if (state.busy) Activity(state.words(), state.fraction()) else null,
         problem = problem?.let { "${it.title}. ${it.text}" },
         problemAction = problem?.action,
-        selection = selection.intersect(recordings.mapTo(HashSet()) { it.id }),
+        selection = selection.intersect(visible.mapTo(HashSet()) { it.id }),
         attention = problem != null,
+        tags = if (recordings.isEmpty()) emptyList() else tags.map { Tag(it.id, it.name, it.id == shown?.id) },
     )
 }
 
-private fun row(r: Recording, job: JobRow?, playing: Boolean): RecordingRow {
+private fun row(r: Recording, job: JobRow?, playing: Boolean, tags: List<TagRow>): RecordingRow {
     val (line, kind) = when {
         job?.state == JobRow.FAILED -> (job.error ?: "Transcribing didn't work") to LineKind.PROBLEM
         job?.state == JobRow.RUNNING -> job.stage.ifEmpty { "Transcribing" } to LineKind.WORKING
@@ -58,22 +65,25 @@ private fun row(r: Recording, job: JobRow?, playing: Boolean): RecordingRow {
         r.excerpt.isNotEmpty() -> r.excerpt to LineKind.EXCERPT
         else -> "Audio only" to LineKind.QUIET
     }
-    return RecordingRow(r.id, r.title, "${Words.time(r.startedAt)} · ${Words.length(r.durationMs)}", line, kind, job?.takeIf { it.state == JobRow.RUNNING }?.progress, playing, r.keepLocal)
+    return RecordingRow(r.id, r.title, (listOf(Words.time(r.startedAt), Words.length(r.durationMs)) + tags.map { it.name }).joinToString(" · "), line, kind, job?.takeIf { it.state == JobRow.RUNNING }?.progress, playing, r.keepLocal)
 }
 
 class LibraryModel(private val graph: Graph) : ViewModel() {
     private val selection = MutableStateFlow(emptySet<String>())
+    private val filter = MutableStateFlow<String?>(null)
     private val dao = graph.library.dao
+    private val tags = combine(dao.tags(), dao.recordingTags(), filter, ::Triple)
 
     private val base = combine(graph.library.recordings(), graph.library.jobs.visible(), dao.recorderFlow(), ::Triple)
     val state: StateFlow<LibraryState> = combine(
-        base, graph.recorder.state, graph.playback.state.map { if (it.playing) it.recordingId else null }.distinctUntilChanged(), selection,
-    ) { (recordings, jobs, recorder), radio, playing, chosen -> libraryState(recordings, jobs, recorder, radio, playing, chosen) }
+        base, graph.recorder.state, graph.playback.state.map { if (it.playing) it.recordingId else null }.distinctUntilChanged(), selection, tags,
+    ) { (recordings, jobs, recorder), radio, playing, chosen, (tags, links, only) -> libraryState(recordings, jobs, recorder, radio, playing, chosen, tags, links, only) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryState(loaded = false))
 
     val selected: List<String> get() = state.value.selection.toList()
 
     fun select(id: String) = selection.update { if (id in it) it - id else it + id }
+    fun show(tag: String?) { clearSelection(); filter.value = tag }
     fun clearSelection() { selection.value = emptySet() }
     fun play(id: String) { viewModelScope.launch { dao.recording(id)?.let(graph.playback::toggle) } }
 

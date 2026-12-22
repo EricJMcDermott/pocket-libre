@@ -39,7 +39,7 @@ class PlainVault : Vault {
 class Bench(settings: String = "settings") {
     val context: Context = ApplicationProvider.getApplicationContext()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val db = Room.inMemoryDatabaseBuilder(context, Db::class.java).build()
+    val db = Room.inMemoryDatabaseBuilder(context, Db::class.java).addCallback(Db.Companion.FirstTags).build()
     val files = AudioStore(context)
     val library = Library(db, files)
     val vault = PlainVault()

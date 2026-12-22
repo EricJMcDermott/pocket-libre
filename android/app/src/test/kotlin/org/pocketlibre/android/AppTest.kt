@@ -3,6 +3,7 @@ package org.pocketlibre.android
 import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -79,6 +80,40 @@ class AppTest {
         press("Back")
         tap("Your Pocket")
         shown("Look for my Pocket")
+    }
+
+    @Test fun `tags a recording, filters by it and deletes the tag`() {
+        tap("Skip for now")
+        recording()
+        tap("Gärtnerei")
+        tap("Add tag")
+        tap("Work")
+        ui.onNodeWithContentDescription("New tag").performTextInput("Garden")
+        press("Add tag")
+        shown("Work, Garden")
+        androidx.test.espresso.Espresso.pressBack()
+        press("Back")
+
+        tap("Personal")
+        shown("Nothing is tagged “Personal” yet. Open a recording and tap “Add tag” under its title.")
+        tap("Garden")
+        shown("Gärtnerei")
+
+        press("More")
+        tap("Settings")
+        fun remove() {
+            ui.waitUntil(10_000) { ui.onAllNodesWithContentDescription("Delete the tag Garden").fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithContentDescription("Delete the tag Garden").performScrollTo()
+            press("Delete the tag Garden")
+        }
+        remove()
+        tap("Undo")
+        ui.waitUntil(10_000) { runBlocking { graph.library.dao.tagsOf("r1") }.size == 2 }
+        remove()
+        ui.waitUntil(10_000) { runBlocking { graph.library.dao.tagsOf("r1") }.size == 1 }
+        press("Back")
+        shown("Gärtnerei")
+        assertTrue(ui.onAllNodesWithText("Garden").fetchSemanticsNodes().isEmpty())
     }
 
     private fun counter(text: String) = ui.waitUntil("counter $text", 10_000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }

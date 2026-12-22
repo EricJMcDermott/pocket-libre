@@ -228,6 +228,41 @@ class Library(private val db: Db, val files: AudioStore, private val now: () -> 
         pushTask(row)
     }
 
+    // ---- Tags: on this phone only ----
+
+    /** Adds a tag, or finds the one that is already called that. Null for an empty name. */
+    suspend fun addTag(name: String, recordingId: String? = null): TagRow? = change {
+        val clean = name.trim().replace(Regex("\\s+"), " ").take(30).trim()
+        if (clean.isEmpty()) return@change null
+        val tag = dao.allTags().firstOrNull { it.name.equals(clean, ignoreCase = true) } ?: TagRow(newId(), clean, now()).also { dao.insert(it) }
+        if (recordingId != null) tag(recordingId, tag.id, true)
+        tag
+    }
+
+    suspend fun setTag(recordingId: String, tagId: String, on: Boolean) = change { tag(recordingId, tagId, on) }
+
+    private suspend fun tag(recordingId: String, tagId: String, on: Boolean) {
+        val link = RecordingTag(recordingId, tagId)
+        if (on) dao.insert(link) else dao.delete(link)
+        reindexTags(recordingId)
+    }
+
+    /** Takes the tag off every recording; the recordings stay as they are. Returns which had it. */
+    suspend fun deleteTag(id: String): List<String> = change {
+        val tagged = dao.taggedWith(id)
+        dao.deleteTag(id)
+        tagged.forEach { reindexTags(it) }
+        tagged
+    }
+
+    /** Undo. */
+    suspend fun restoreTag(tag: TagRow, recordingIds: List<String>) = change {
+        if (dao.allTags().none { it.id == tag.id }) dao.insert(tag)
+        for (id in recordingIds) if (dao.recording(id) != null) tag(id, tag.id, true)
+    }
+
+    private suspend fun reindexTags(id: String) = reindex(id, "tag", dao.tagsOf(id).map { Triple(it.id, 0L, it.name) })
+
     suspend fun saveSummary(row: SummaryRow) = change {
         for (old in listOfNotNull(dao.summary(row.recordingId))) pushDelete(Entities.SUMMARY, old.id, old.recordingId)
         dao.deleteSummariesOf(row.recordingId)
@@ -409,7 +444,7 @@ class Library(private val db: Db, val files: AudioStore, private val now: () -> 
     suspend fun search(input: String): List<SearchResult> {
         val query = SearchQuery.toFts(input) ?: return emptyList()
         val recordings = dao.allRecordings().associateBy { it.id }
-        val rank = listOf("title", "note", "task", "speaker", "bookmark", "segment")
+        val rank = listOf("title", "tag", "note", "task", "speaker", "bookmark", "segment")
         return searchDao.find(query).groupBy { it.recordingId }.mapNotNull { (id, hits) ->
             recordings[id]?.let { r -> SearchResult(r, hits.sortedWith(compareBy({ rank.indexOf(it.kind) }, { it.timeMs }))) }
         }.sortedByDescending { it.recording.startedAt }

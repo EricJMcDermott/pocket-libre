@@ -2,6 +2,7 @@ package org.pocketlibre.android.data
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Fts4
 import androidx.room.FtsOptions
 import androidx.room.Index
@@ -101,6 +102,20 @@ data class TaskRow(
     val createdAt: Long,
     val updatedAt: Long,
 )
+
+/** A quick tag, like "Work". Only on this phone. */
+@Entity(tableName = "tag")
+data class TagRow(@PrimaryKey val id: String, val name: String, val createdAt: Long)
+
+/** Which recording has which tag. Goes away with either of them, and takes neither along. */
+@Entity(
+    tableName = "recording_tag", primaryKeys = ["recordingId", "tagId"], indices = [Index("tagId")],
+    foreignKeys = [
+        ForeignKey(Recording::class, ["id"], ["recordingId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(TagRow::class, ["id"], ["tagId"], onDelete = ForeignKey.CASCADE),
+    ],
+)
+data class RecordingTag(val recordingId: String, val tagId: String)
 
 @Entity(tableName = "summary", indices = [Index("recordingId")])
 data class SummaryRow(

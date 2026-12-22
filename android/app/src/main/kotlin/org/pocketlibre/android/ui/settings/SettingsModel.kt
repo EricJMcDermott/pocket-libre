@@ -20,6 +20,7 @@ import org.pocketlibre.android.data.ImportException
 import org.pocketlibre.android.data.ModelChoice
 import org.pocketlibre.android.data.Settings
 import org.pocketlibre.android.desktop.MacState
+import org.pocketlibre.android.ui.common.Tag
 import org.pocketlibre.android.ui.common.Words
 import org.pocketlibre.core.ai.AiException
 import org.pocketlibre.core.sync.HubException
@@ -33,15 +34,25 @@ private data class Local(val importing: Boolean = false, val checking: Boolean =
 class SettingsModel(private val graph: Graph) : ViewModel() {
     private val local = MutableStateFlow(Local())
 
-    val state: StateFlow<SettingsView> = combine(graph.prefs.settings, graph.library.dao.recorderFlow(), graph.library.recordings(), local) { s, recorder, recordings, l ->
+    val state: StateFlow<SettingsView> = combine(graph.prefs.settings, graph.library.dao.recorderFlow(), graph.library.recordings(), local, graph.library.dao.tags()) { s, recorder, recordings, l, tags ->
         SettingsView(
             s, recorder?.takeIf { it.confirmed }?.let { it.name.ifBlank { "Connected" } }, s.hubName, graph.smallPhone, graph.ownModel.exists(), l.importing,
             "${Words.count(recordings.size, "recording")}, ${Words.size(recordings.sumOf { it.sizeBytes })} of audio on this phone.",
-            BuildConfig.VERSION_NAME, l.checking, l.result,
+            BuildConfig.VERSION_NAME, l.checking, l.result, tags.map { Tag(it.id, it.name) },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsView(graph.prefs.settings.value))
 
     fun change(change: (Settings) -> Settings) = graph.prefs.update(change)
+
+    fun addTag(name: String) { graph.scope.launch { graph.library.addTag(name) } }
+
+    fun deleteTag(tag: Tag) {
+        graph.scope.launch {
+            val row = graph.library.dao.allTags().firstOrNull { it.id == tag.id } ?: return@launch
+            val tagged = graph.library.deleteTag(tag.id)
+            graph.say("“${tag.name}” deleted. Your recordings are unchanged.", "Undo") { graph.library.restoreTag(row, tagged) }
+        }
+    }
 
     fun saveKey(key: String) { graph.prefs.setAiKey(key.trim()); local.update { it.copy(result = null) }; checkKey() }
     fun removeKey() { graph.prefs.setAiKey(null); local.update { it.copy(result = null) } }

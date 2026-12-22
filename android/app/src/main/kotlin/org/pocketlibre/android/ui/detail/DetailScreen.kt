@@ -83,6 +83,8 @@ import org.pocketlibre.android.ui.common.Notice
 import org.pocketlibre.android.ui.common.ProgressLine
 import org.pocketlibre.android.ui.common.QuietButton
 import org.pocketlibre.android.ui.common.SecondaryButton
+import org.pocketlibre.android.ui.common.Tab
+import org.pocketlibre.android.ui.common.Tag
 import org.pocketlibre.android.ui.common.ToolButton
 import org.pocketlibre.android.ui.common.TopBar
 import org.pocketlibre.android.ui.tasks.AddTask
@@ -129,6 +131,7 @@ data class DetailState(
     val paragraphs: List<Paragraph> = emptyList(),
     val voices: List<Voice> = emptyList(),
     val marks: List<Mark> = emptyList(),
+    val tags: List<Tag> = emptyList(),
     val tasks: List<TaskItem> = emptyList(),
     val summary: SummaryView? = null,
     val summarizing: Pair<Int, Int>? = null,
@@ -158,6 +161,7 @@ interface DetailActions : TaskActions {
     fun editMark(mark: Mark) {}
     fun editLine(line: Line) {}
     fun editVoice(voiceId: String) {}
+    fun tag() {}
     fun export() {}
     fun ask() {}
     fun summarize() {}
@@ -240,7 +244,7 @@ internal val TABS = 57.dp
 @Composable
 private fun Header(state: DetailState, actions: DetailActions) {
     val c = Pocket.colors
-    Column(Modifier.padding(bottom = 12.dp)) {
+    Column {
         TitleField(state.title, actions::rename)
         Row(Modifier.padding(horizontal = Pocket.margin).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             if (state.local) {
@@ -249,6 +253,7 @@ private fun Header(state: DetailState, actions: DetailActions) {
             }
             Text(state.meta, style = Type.meta, color = c.quiet)
         }
+        TagLine(state.tags.filter { it.on }, actions::tag)
         if (state.conflicts > 0) {
             Notice(
                 "This was changed on your phone and on your Mac at the same time. Both versions are kept.",
@@ -256,6 +261,18 @@ private fun Header(state: DetailState, actions: DetailActions) {
             )
         }
         state.work?.let { WorkLine(it, actions) }
+    }
+}
+
+@Composable
+private fun TagLine(tags: List<Tag>, onClick: () -> Unit) {
+    val c = Pocket.colors
+    Row(
+        Modifier.padding(start = Pocket.margin - 6.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Choose tags", onClick = onClick).heightIn(min = 48.dp).padding(start = 6.dp, end = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Tag, null, Modifier.size(15.dp), tint = if (tags.isEmpty()) c.quiet else c.action)
+        Text(tags.joinToString(", ") { it.name }.ifEmpty { "Add tag" }, Modifier.padding(start = 7.dp), style = Type.meta, color = if (tags.isEmpty()) c.quiet else c.action)
     }
 }
 
@@ -271,19 +288,6 @@ private fun Tabs(tab: Int, onTab: (Int) -> Unit, onFind: (() -> Unit)? = null) {
             }
         }
         Hairline()
-    }
-}
-
-@Composable
-private fun Tab(text: String, on: Boolean, onClick: () -> Unit) {
-    val c = Pocket.colors
-    Column(
-        Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).clickable(role = Role.Tab, onClick = onClick)
-            .semantics { selected = on }.width(androidx.compose.foundation.layout.IntrinsicSize.Max).heightIn(min = 48.dp).padding(horizontal = 12.dp),
-        verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(text, Modifier.padding(bottom = 11.dp), style = Type.label, color = if (on) c.ink else c.quiet)
-        Box(Modifier.fillMaxWidth().height(2.dp).background(if (on) c.action else androidx.compose.ui.graphics.Color.Transparent, CircleShape))
     }
 }
 

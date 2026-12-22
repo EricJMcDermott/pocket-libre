@@ -29,6 +29,7 @@ import org.pocketlibre.android.data.SpeakerRow
 import org.pocketlibre.android.data.SummaryRow
 import org.pocketlibre.android.data.SummaryWire
 import org.pocketlibre.android.data.TaskRow
+import org.pocketlibre.android.ui.common.Tag
 import org.pocketlibre.android.ui.common.Words
 import org.pocketlibre.android.ui.library.remove
 import org.pocketlibre.android.ui.library.taskActions
@@ -78,10 +79,14 @@ class DetailModel(private val graph: Graph, val id: String, private val at: Long
     private val typed = MutableStateFlow<String?>(null)
 
     private val texts = combine(dao.recordingFlow(id), dao.segmentsFlow(id), dao.speakersFlow(id), dao.summaryFlow(id), ::Text)
+    private val tags = combine(dao.tags(), dao.recordingTags()) { all, links ->
+        val own = links.filter { it.recordingId == id }.mapTo(HashSet()) { it.tagId }
+        all.map { Tag(it.id, it.name, it.id in own) }
+    }
     private val around = combine(
         dao.bookmarksFlow(id), dao.tasksFlow(id), library.jobs.ofRecording(id), graph.assistant.summarizing, library.sync.conflicts().map { all -> all.count { it.recordingId == id } }, ::Around,
     )
-    val state: StateFlow<DetailState?> = combine(texts, around, graph.prefs.settings) { t, a, settings -> t.recording?.let { r -> build(r, t, a, settings.language) } }
+    val state: StateFlow<DetailState?> = combine(texts, around, graph.prefs.settings, tags) { t, a, settings, tags -> t.recording?.let { r -> build(r, t, a, settings.language).copy(tags = tags) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val conflicts = library.sync.conflicts().map { all -> all.filter { it.recordingId == id } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -170,6 +175,9 @@ class DetailModel(private val graph: Graph, val id: String, private val at: Long
         val target = if (fresh) library.addSpeaker(id, null).id else voice
         if (target != line.speakerId) library.setSegmentSpeaker(listOf(line.id), target)
     }
+
+    fun tag(tag: Tag) = go { library.setTag(id, tag.id, !tag.on) }
+    fun newTag(name: String) = go { library.addTag(name, id) }
 
     fun nameVoice(voice: Voice, name: String) = go { library.renameSpeaker(voice.id, name.trim()) }
     fun mergeVoices(from: Voice, into: Voice) = go { library.mergeSpeakers(from.id, into.id) }

@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -63,6 +64,8 @@ import org.pocketlibre.android.ui.common.ProgressLine
 import org.pocketlibre.android.ui.common.ScreenTitle
 import org.pocketlibre.android.ui.common.SecondaryButton
 import org.pocketlibre.android.ui.common.ToolButton
+import org.pocketlibre.android.ui.common.Tab
+import org.pocketlibre.android.ui.common.Tag
 import org.pocketlibre.android.ui.common.TopBar
 import org.pocketlibre.android.ui.theme.Pocket
 import org.pocketlibre.android.ui.theme.Type
@@ -95,6 +98,8 @@ data class LibraryState(
     val problemAction: String? = null,
     val selection: Set<String> = emptySet(),
     val attention: Boolean = false,
+    /** The one that is on is all that is shown; none means everything. */
+    val tags: List<Tag> = emptyList(),
 )
 
 interface LibraryActions {
@@ -102,6 +107,7 @@ interface LibraryActions {
     fun play(id: String) {}
     fun select(id: String) {}
     fun clearSelection() {}
+    fun show(tag: String?) {}
     fun askSelected() {}
     fun deleteSelected() {}
     fun search() {}
@@ -129,7 +135,8 @@ fun LibraryScreen(state: LibraryState, actions: LibraryActions, modifier: Modifi
                 Overflow(actions)
             }
         }
-        val empty = state.loaded && state.groups.isEmpty()
+        val only = state.tags.firstOrNull { it.on }
+        val empty = state.loaded && state.groups.isEmpty() && only == null
         if (empty && state.activity == null) {
             Empty(state, actions)
             return@Column
@@ -137,7 +144,14 @@ fun LibraryScreen(state: LibraryState, actions: LibraryActions, modifier: Modifi
         PullToRefreshBox(false, { if (state.paired) actions.sync() else actions.recorder() }, Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 24.dp)) {
                 item("title") { ScreenTitle("Library", Modifier.padding(bottom = 4.dp)) }
+                if (state.tags.isNotEmpty()) item("tags") { Filter(state.tags, actions::show) }
                 item("now") { Now(state, actions) }
+                if (only != null && state.groups.isEmpty()) item("none") {
+                    Text(
+                        "Nothing is tagged “${only.name}” yet. Open a recording and tap “Add tag” under its title.",
+                        Modifier.padding(horizontal = Pocket.margin, vertical = 24.dp), style = Type.body, color = Pocket.colors.quiet,
+                    )
+                }
                 state.groups.forEach { (day, rows) ->
                     item("day $day") {
                         Text(
@@ -155,6 +169,16 @@ fun LibraryScreen(state: LibraryState, actions: LibraryActions, modifier: Modifi
             }
         }
     }
+}
+
+/** Reads like the tabs of a recording: words on a line, the chosen one underlined. */
+@Composable
+private fun Filter(tags: List<Tag>, onShow: (String?) -> Unit) = Column {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+        Tab("All", tags.none { it.on }) { onShow(null) }
+        tags.forEach { t -> Tab(t.name, t.on) { onShow(t.id) } }
+    }
+    Hairline()
 }
 
 @Composable
@@ -236,7 +260,7 @@ private fun Entry(row: RecordingRow, selected: Boolean, selecting: Boolean, acti
                     Icon(Icons.Lock, "Stays on this phone", Modifier.size(13.dp), tint = c.quiet)
                     Spacer(Modifier.width(4.dp))
                 }
-                Text(row.meta, style = Type.meta, color = c.quiet)
+                Text(row.meta, style = Type.meta, color = c.quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (row.line.isNotEmpty()) {
                 Text(
