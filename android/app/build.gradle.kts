@@ -182,7 +182,11 @@ android {
                 it.systemProperty("java.library.path", layout.buildDirectory.dir("host-native").get().asFile.path)
                 it.systemProperty("companion.src", rootDir.parentFile.resolve("src").path)
                 it.systemProperty("fixtures.dir", rootDir.resolve("fixtures").path)
-                providers.gradleProperty("nativeTests").orNull?.let { v -> it.systemProperty("native.tests", v) }
+                providers.gradleProperty("nativeTests").orNull?.let { v ->
+                    it.systemProperty("native.tests", v)
+                    it.testLogging.showStandardStreams = true
+                }
+                providers.gradleProperty("speechDir").orNull?.let { v -> it.systemProperty("speech.dir", v) }
             }
         }
     }
