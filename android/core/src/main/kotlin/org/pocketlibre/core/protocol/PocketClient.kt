@@ -37,6 +37,17 @@ interface PocketLink {
 
 enum class LoginResult { ACCEPTED, REFUSED, NO_ANSWER }
 
+enum class DeleteResult {
+    /** A complete list of its date no longer has it. */
+    GONE,
+
+    /** It is still listed, or something else has its name by now and was left alone. */
+    KEPT,
+
+    /** No complete list came back, so nobody knows. */
+    UNKNOWN,
+}
+
 open class PocketException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 /** Where downloaded audio goes, in order and already free of duplicated notifications. */
@@ -63,7 +74,7 @@ data class Timing(
     val listingRetryPause: Long = 1_000,
     val betweenListings: Long = 200,
     val fileRequest: Long = 10_000,
-    val stall: Long = 20_000,
+    val stall: Long = 10_000,
     val afterOff: Long = 700,
     val fragment: Long = 120,
 )
@@ -157,8 +168,12 @@ class PocketClient(
     }
 
     suspend fun info(): RecorderInfo = commandLock.withLock {
-        val battery = request("BAT", "BAT")?.trim()?.toIntOrNull()?.takeIf { it in 0..100 }
-        val firmware = request("FW", "FW")?.trim()?.takeIf { it.isNotEmpty() }
+        val power = request("BAT", "BAT")
+        val version = request("FW", "FW")
+        // A new connection sometimes goes silent here (PROTOCOL.md); only another connection helps.
+        if (power == null && version == null) throw PocketException("The recorder stopped answering.")
+        val battery = power?.trim()?.toIntOrNull()?.takeIf { it in 0..100 }
+        val firmware = version?.trim()?.takeIf { it.isNotEmpty() }
         val wifi = request("WF", "WF")?.trim()?.takeIf { it.isNotEmpty() }
         val space = request("SPACE", "SPA")?.split("&")?.map { it.trim().toIntOrNull() }
         val mac = request("MAC", "MAC")?.trim()?.takeIf { it.length == 12 }
@@ -180,7 +195,9 @@ class PocketClient(
     }
 
     /** The dates that have recordings, and whether the closing count confirmed the list. */
-    suspend fun listDates(): Pair<List<String>, Boolean> = commandLock.withLock {
+    suspend fun listDates(): Pair<List<String>, Boolean> = commandLock.withLock { dates() }
+
+    private suspend fun dates(): Pair<List<String>, Boolean> {
         var best: List<String> = emptyList()
         repeat(2) { attempt ->
             if (attempt > 0) delay(timing.listingRetryPause)
@@ -193,11 +210,13 @@ class PocketClient(
             if (sum == raw.size) return dates to true
             if (dates.size > best.size) best = dates
         }
-        best to false
+        return best to false
     }
 
     /** A listing without its closing count, or with fewer entries than it counts, is incomplete rather than empty. */
-    suspend fun listDate(date: String): DateListing = commandLock.withLock {
+    suspend fun listDate(date: String): DateListing = commandLock.withLock { list(date) }
+
+    private suspend fun list(date: String): DateListing {
         require(Pocket.isSafeId(date))
         var best = DateListing(emptyList(), false)
         repeat(2) { attempt ->
@@ -208,11 +227,39 @@ class PocketClient(
             if (listing.complete) return listing
             if (listing.recordings.size > best.recordings.size) best = listing
         }
-        best
+        return best
+    }
+
+    /**
+     * Deletes one recording on the recorder. This can't be undone.
+     *
+     * The answer (`MCU&D`) carries no status, so only a complete list of the
+     * date counts as proof. A name can come back after the recorder's clock was
+     * lost, so with [durationS] anything of another length is left alone.
+     */
+    suspend fun deleteRecording(date: String, name: String, durationS: Int? = null): DeleteResult = commandLock.withLock {
+        require(Pocket.isSafeId(date) && Pocket.isSafeId(name)) { "not a recording's name" }
+        val before = list(date)
+        val there = before.recordings.filter { it.name == name }
+        if (there.isEmpty()) return absent(date, before)
+        if (durationS != null && there.none { it.durationS == durationS }) return DeleteResult.KEPT
+        request("D&$date&$name", "D")
+        val after = list(date)
+        if (after.recordings.any { it.name == name }) return DeleteResult.KEPT
+        absent(date, after)
+    }
+
+    /** A date without recordings may no longer answer at all; then the list of dates tells. */
+    private suspend fun absent(date: String, listing: DateListing): DeleteResult {
+        if (listing.complete) return DeleteResult.GONE
+        if (listing.recordings.isNotEmpty()) return DeleteResult.UNKNOWN
+        val (dates, complete) = dates()
+        return if (complete && date !in dates) DeleteResult.GONE else DeleteResult.UNKNOWN
     }
 
     suspend fun listAll(onDate: (Int, Int) -> Unit = { _, _ -> }): RecorderListing {
         val (dates, datesComplete) = listDates()
+        if (dates.isEmpty() && !datesComplete) throw PocketException("The recorder did not send its list.")
         val all = mutableListOf<RemoteRecording>()
         val incomplete = mutableListOf<String>()
         dates.forEachIndexed { i, date ->
@@ -244,7 +291,7 @@ class PocketClient(
                 try {
                     filter.accept(data)
                     received.value = filter.received
-                } catch (e: IOException) {
+                } catch (e: Throwable) {
                     failure = e
                     received.value = Long.MAX_VALUE
                 }
@@ -256,6 +303,9 @@ class PocketClient(
             val mark = send("U&${recording.date}&${recording.name}")
             val announced = log.await("U", mark, timing.fileRequest) { it.trim().toLongOrNull() != null }
                 ?.trim()?.toLong() ?: 0L
+            if (announced == 0L && received.value == 0L && log.since(mark).none { it.startsWith("MCU&U&") || it == "MCU&OFF" }) {
+                throw PocketException("The recorder did not answer the request for a recording.")
+            }
             if (announced > 0) onProgress(0, announced)
 
             var last = -1L

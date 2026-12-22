@@ -7,7 +7,7 @@ import org.pocketlibre.core.protocol.PocketLink
 
 /** Behaves like the recorder in PROTOCOL.md, quirks included. */
 class FakeRecorder(
-    val files: Map<Pair<String, String>, Pair<Int, ByteArray>> = emptyMap(),
+    files: Map<Pair<String, String>, Pair<Int, ByteArray>> = emptyMap(),
     var boundKey: String? = null,
     val firmware: String = "1.8.9",
     val wifiFirmware: String = "V9",
@@ -16,6 +16,16 @@ class FakeRecorder(
     override val events = Channel<LinkEvent>(Channel.UNLIMITED)
     override var connected = true
     val commands = mutableListOf<String>()
+    val files = files.toMutableMap()
+
+    /** Names it says it deleted but keeps. */
+    var keeps = emptySet<String>()
+
+    /** Never answers anything: a connection that went silent. */
+    var silent = false
+
+    /** Answers an emptied date with nothing instead of a count of zero. */
+    var mutesEmptyDates = false
     var audioOn = false
 
     /** Firmware 1.8.9 sends the short last packet of each block twice. */
@@ -32,6 +42,7 @@ class FakeRecorder(
 
     override suspend fun write(payload: ByteArray) {
         val c = String(payload).removePrefix("APP&").also(commands::add)
+        if (silent && !c.startsWith("SK&")) return
         when {
             c.startsWith("SK&") -> {
                 val key = c.removePrefix("SK&")
@@ -55,7 +66,12 @@ class FakeRecorder(
             c.startsWith("LIST&") -> {
                 val of = files.filterKeys { it.first == c.removePrefix("LIST&") }
                 of.forEach { (k, v) -> reply("F&${k.first}&${k.second}&${v.first}") }
-                if (omitListEnd > 0) omitListEnd-- else reply("LIST&${of.size}")
+                if (omitListEnd > 0) omitListEnd-- else if (of.isEmpty() && mutesEmptyDates) Unit else reply("LIST&${of.size}")
+            }
+            c.startsWith("D&") -> {
+                val (date, name) = c.removePrefix("D&").split("&")
+                if (name !in keeps) files.remove(date to name)
+                reply("D")
             }
             c == "U&WIFI" || c.startsWith("WIFI") || c == "WPING" -> onWifi(c)
             c.startsWith("U&") -> {

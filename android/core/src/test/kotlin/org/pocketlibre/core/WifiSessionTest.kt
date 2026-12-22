@@ -32,6 +32,8 @@ class WifiSessionTest {
     private var resets = 0
     private var truncate = false
     private var sluggish = 0
+    private var stall = false
+    private var trickle = false
     private var switchedWithoutSocket = false
     private var left = 0
     private val timing = WifiTiming(join = 1000, ready = 1500, heartbeat = 50, statusInterval = 20, switchDelay = 5, connect = 1500, firstByte = 1000, idle = 500, marker = 200, ack = 300, restartWaits = listOf(5, 10, 15))
@@ -55,6 +57,8 @@ class WifiSessionTest {
         if (s == null) { switchedWithoutSocket = true; return@thread }
         if (resets > 0 || served >= limit) { if (resets > 0) resets--; s.setSoLinger(true, 0); s.close(); return@thread }
         served++
+        if (stall) { s.getOutputStream().apply { write(data, 0, 1_000); flush() }; Thread.sleep(20_000); return@thread }
+        if (trickle) { runCatching { s.getOutputStream().apply { while (true) { write(data, 0, 10); flush(); Thread.sleep(20) } } }; return@thread }
         s.getOutputStream().apply {
             if (truncate) write(data, 0, data.size / 2) else { write(data); write(Pocket.END_MARKER) }
             flush()
@@ -107,6 +111,33 @@ class WifiSessionTest {
     }
 
     @Test fun `a short file fails`() { truncate = true; assertTrue(runCatching { run(1) }.exceptionOrNull() is WifiTransferException) }
+
+    @Test fun `a socket that goes quiet fails within the idle limit`() {
+        stall = true
+        val started = System.nanoTime()
+        assertTrue(runCatching { run(1) }.exceptionOrNull() is WifiTransferException)
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 5_000)
+        assertFalse("the hotspot is lowered", up)
+    }
+
+    @Test fun `cancelling gets out of a transfer that is still moving, at once`() = runBlocking {
+        trickle = true
+        val client = PocketClient(recorder, this@WifiSessionTest.scope, fast)
+        val session = WifiSession(client, host, 2, InetSocketAddress(server.inetAddress, server.localPort), timing)
+        val moving = CompletableDeferred<Unit>()
+        val job = this@WifiSessionTest.scope.launch {
+            session.use(this@WifiSessionTest.scope) { s ->
+                s.download(this@WifiSessionTest.scope, RemoteRecording("20261203", names[1], 9), ByteArrayOutputStream(), {}) { got, _ -> if (got > 0) moving.complete(Unit) }
+            }
+        }
+        withTimeout(5_000) { moving.await() }
+        val started = System.nanoTime()
+        job.cancelAndJoin()
+        val ms = (System.nanoTime() - started) / 1_000_000
+        assertTrue("took $ms ms", ms < 1_500)
+        assertFalse(up)
+        client.close()
+    }
 
     @Test fun `a sluggish hotspot is started again`() { sluggish = 1; assertArrayEquals(a, run(1)[0]) }
 }

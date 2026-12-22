@@ -1,9 +1,12 @@
 package org.pocketlibre.core.protocol
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -37,10 +40,12 @@ data class WifiTiming(
     val statusInterval: Long = 1_000,
     val switchDelay: Long = 300,
     val connect: Long = 15_000,
-    val firstByte: Int = 15_000,
-    val idle: Int = 15_000,
+    val firstByte: Int = 10_000,
+    val idle: Int = 8_000,
     val marker: Int = 3_000,
     val ack: Long = 5_000,
+    val off: Long = 3_000,
+    val close: Long = 8_000,
     val restartWaits: List<Long> = listOf(2_000, 5_000, 10_000),
 )
 
@@ -85,7 +90,7 @@ class WifiSession(
             return block(this)
         } finally {
             heartbeat?.cancel()
-            withContext(NonCancellable) { close() }
+            withContext(NonCancellable) { withTimeoutOrNull(timing.close) { close() }; runCatching { host.leave() } }
         }
     }
 
@@ -182,30 +187,42 @@ class WifiSession(
             throw e
         }
         connections++
-        // Closing the socket is what unblocks a read when the job is cancelled.
-        val closer = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-            try {
-                kotlinx.coroutines.awaitCancellation()
-            } finally {
-                runCatching { socket.close() }
-            }
-        }
         try {
             val size = client.request("U&${recording.date}&${recording.name}", "U", 10_000) { it.trim().toLongOrNull() != null }
                 ?.trim()?.toLong()
                 ?: throw WifiTransferException("The recorder did not answer the file request.")
             delay(timing.switchDelay)
             val switched = client.send("U&WIFI")
-            withContext(Dispatchers.IO) { receiveFile(socket, size, out, timing, onProgress) }
-            client.log.await("OFF", switched, 10_000)
+            interruptible(socket) { receiveFile(socket, size, out, timing, onProgress) }
+            client.log.await("OFF", switched, timing.off)
             return size
         } catch (e: Throwable) {
             // The recorder's state is unknown now, so the next file gets a fresh AP.
             connections = filesPerSession
             throw e
         } finally {
-            closer.cancel()
             runCatching { socket.close() }
+        }
+    }
+
+    /**
+     * Blocking work on [socket] that stops at once when the job is cancelled:
+     * nothing but closing the socket gets a thread out of a read. The closer has
+     * to be a child of the caller, or cancelling the caller never reaches it.
+     */
+    private suspend fun <T> interruptible(socket: Socket, block: () -> T): T = coroutineScope {
+        var done = false
+        val closer = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                if (!done) runCatching { socket.close() }
+            }
+        }
+        try {
+            withContext(Dispatchers.IO) { block() }.also { done = true }
+        } finally {
+            closer.cancel()
         }
     }
 
@@ -217,7 +234,7 @@ class WifiSession(
             while (true) {
                 val socket = factory.createSocket()
                 try {
-                    withContext(Dispatchers.IO) { socket.connect(address, 3_000) }
+                    interruptible(socket) { socket.connect(address, 3_000) }
                     return@withTimeoutOrNull socket
                 } catch (e: IOException) {
                     last = e

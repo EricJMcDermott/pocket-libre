@@ -121,6 +121,55 @@ class PocketClientTest {
         assertEquals(listOf("MCU&BAT&7"), a.flush())
     }
 
+    private fun two() = FakeRecorder(mapOf(("20261203" to "20261203091500") to (4 to audio), ("20261203" to "20261203101500") to (9 to audio)))
+    private fun delete(r: FakeRecorder, name: String = "20261203091500", duration: Int? = 4) = runBlocking { PocketClient(r, scope, fast).deleteRecording("20261203", name, duration) }
+
+    @Test fun `deletes one recording and checks the list afterwards`() {
+        val r = two()
+        assertEquals(DeleteResult.GONE, delete(r))
+        assertEquals(listOf("LIST&20261203", "D&20261203&20261203091500", "LIST&20261203"), r.commands)
+        assertEquals("the other one stays", listOf("20261203101500"), r.files.keys.map { it.second })
+    }
+
+    @Test fun `an answer without an effect is not taken for a deletion`() = assertEquals(DeleteResult.KEPT, delete(two().apply { keeps = setOf("20261203091500") }))
+
+    @Test fun `without a complete list nothing is claimed`() {
+        val r = two().apply { omitListEnd = 99 }
+        assertEquals(DeleteResult.UNKNOWN, delete(r))
+    }
+
+    @Test fun `the last recording of a date is gone when the date is`() {
+        val r = recorder().apply { mutesEmptyDates = true }
+        assertEquals(DeleteResult.GONE, delete(r))
+        assertTrue(r.files.isEmpty())
+    }
+
+    @Test fun `what isn't there, or is something else by now, gets no command`() {
+        val gone = two()
+        assertEquals(DeleteResult.GONE, delete(gone, "20261203235959"))
+        val other = two()
+        assertEquals("same name, another length", DeleteResult.KEPT, delete(other, duration = 77))
+        assertTrue((gone.commands + other.commands).none { it.startsWith("D&") })
+        assertEquals(2, other.files.size)
+        for (bad in listOf("../x", "a&b", "")) assertTrue(runCatching { delete(two(), bad) }.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test fun `a silent connection fails soon instead of asking on`() = runBlocking {
+        val r = recorder().apply { silent = true }
+        val c = PocketClient(r, scope, fast)
+        assertTrue(runCatching { c.info() }.exceptionOrNull() is PocketException)
+        assertEquals("two questions are enough", 2, r.commands.size)
+        assertTrue(runCatching { c.listAll() }.exceptionOrNull() is PocketException)
+        assertTrue(runCatching { c.download(remote, { }) }.exceptionOrNull() is PocketException)
+    }
+
+    @Test fun `a transfer that stops moving ends within the stall limit`() {
+        val started = System.nanoTime()
+        val (s, _) = download(recorder().apply { dropAudioAfter = 5000 })
+        assertFalse(s.verified)
+        assertTrue("took too long", (System.nanoTime() - started) / 1_000_000 < 3_000)
+    }
+
     @Test fun `names and keys`() {
         assertNotNull(RemoteRecording.parseName("PH261203091500"))
         assertNull(RemoteRecording.parseName("20000101000000"))
