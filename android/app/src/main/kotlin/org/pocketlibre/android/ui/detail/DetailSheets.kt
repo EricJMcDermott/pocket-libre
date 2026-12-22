@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import org.pocketlibre.android.data.ConflictRow
 import org.pocketlibre.android.data.ExportKind
 import org.pocketlibre.android.ui.common.ButtonColumn
+import org.pocketlibre.android.ui.common.DangerButton
 import org.pocketlibre.android.ui.common.ChoiceRow
 import org.pocketlibre.android.ui.common.Hairline
 import org.pocketlibre.android.ui.common.Icons
@@ -126,24 +127,28 @@ fun ExportSheet(hasTranscript: Boolean, unfinished: Boolean, size: String, onSha
 }
 
 @Composable
-fun DeleteSheet(count: Int, fromRecorder: Boolean, mac: String?, onDelete: (alsoOnMac: Boolean) -> Unit, onCancel: () -> Unit) {
-    var both by rememberSaveable { mutableStateOf(false) }
+fun DeleteSheet(count: Int, onPocket: Boolean, mac: String?, onDelete: (alsoOnMac: Boolean, alsoOnPocket: Boolean) -> Unit, onCancel: () -> Unit) {
+    var onMac by rememberSaveable { mutableStateOf(false) }
+    var there by rememberSaveable { mutableStateOf(false) }
     val c = Pocket.colors
     Column {
         Text(
-            buildString {
-                append(if (count == 1) "The audio, notes, tasks and transcript are removed from this phone for good." else "The audio, notes, tasks and transcripts of these $count recordings are removed from this phone for good.")
-                if (fromRecorder) append(" Recordings that are still on your Pocket stay there.")
-                if (mac != null && !both) append(" Notes on $mac stay there too.")
-            },
+            if (count == 1) "The audio, notes, tasks and transcript are removed for good." else "The audio, notes, tasks and transcripts of these $count recordings are removed for good.",
             Modifier.padding(horizontal = Pocket.margin).padding(bottom = 8.dp), style = Type.body, color = c.ink,
         )
-        if (mac != null) ToggleRow("Delete on $mac as well", both, { both = it })
+        if (onPocket) ToggleRow("Delete on your Pocket as well", there, { there = it }, detail = if (there) "Keep it close. No copy will be left on it" else "Otherwise the audio stays there, and isn't fetched again")
+        if (mac != null) ToggleRow("Delete on $mac as well", onMac, { onMac = it })
         ButtonColumn(Modifier.padding(top = 16.dp)) {
-            androidx.compose.material3.Button(
-                { onDelete(both) }, Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(c.danger, c.paper), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 15.dp),
-            ) { Text("Delete", style = Type.title) }
+            DangerButton(
+                when {
+                    there && onMac -> "Delete everywhere"
+                    there -> "Delete from phone and Pocket"
+                    onMac -> "Delete from phone and Mac"
+                    onPocket || mac != null -> "Delete from this phone only"
+                    else -> "Delete"
+                },
+                { onDelete(onMac, onPocket && there) }, Modifier.fillMaxWidth(),
+            )
             SecondaryButton("Keep", onCancel, Modifier.fillMaxWidth())
         }
     }

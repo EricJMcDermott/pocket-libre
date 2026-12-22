@@ -136,6 +136,16 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
     ) { Text(text, style = Type.title) }
 }
 
+/** For what can't be undone. */
+@Composable
+fun DangerButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = Pocket.colors
+    androidx.compose.material3.Button(
+        onClick, modifier, shape = RoundedCornerShape(16.dp), colors = androidx.compose.material3.ButtonDefaults.buttonColors(c.danger, c.paper),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 15.dp),
+    ) { Text(text, style = Type.title, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+}
+
 @Composable
 fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Pocket.colors.action, enabled: Boolean = true) =
     TextButton(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = color), contentPadding = PaddingValues(horizontal = 12.dp)) {

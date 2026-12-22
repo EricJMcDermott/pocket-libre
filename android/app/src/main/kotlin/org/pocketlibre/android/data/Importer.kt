@@ -103,11 +103,15 @@ class Importer(
         }
     }
 
-    /** Checks and publishes a finished download. */
-    suspend fun fromRecorder(part: File, source: SourceMap, startedAt: Long): Added = withContext(Dispatchers.IO) {
+    /**
+     * Checks and publishes a finished download. When it is [whole], every byte the
+     * recorder has is here, and a shorter length than listed is no reason to turn
+     * it away: fetching it again would bring the same file, forever.
+     */
+    suspend fun fromRecorder(part: File, source: SourceMap, startedAt: Long, whole: Boolean = false): Added = withContext(Dispatchers.IO) {
         val facts = inspect(part)
         val listed = source.durationS * 1000L
-        if (listed > 0 && facts.durationMs < listed - maxOf(5_000, listed / 10)) {
+        if (!whole && listed > 0 && facts.durationMs < listed - maxOf(5_000, listed / 10)) {
             throw ImportException("Part of this recording is missing. It will be fetched again.")
         }
         val id = Library.newId()
@@ -125,7 +129,8 @@ class Importer(
     private suspend fun publish(part: File, recording: Recording, source: SourceMap?): Added = lock.withLock {
         library.dao.bySha(recording.sha256)?.let { existing ->
             source?.let { library.dao.upsert(it.copy(recordingId = existing.id, removedAt = null)) }
-            part.delete()
+            // The same sound as before is also the way to repair a copy that got lost or damaged.
+            if (files.isIntact(existing)) part.delete() else files.publish(part, files.audioFile(existing))
             return Added.AlreadyThere(existing.id)
         }
         withContext(NonCancellable) {

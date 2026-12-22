@@ -31,6 +31,8 @@ interface LibraryDao {
     @Upsert suspend fun upsert(source: SourceMap)
     @Query("SELECT * FROM source_map WHERE recordingId = :id") suspend fun sourcesOf(id: String): List<SourceMap>
     @Query("UPDATE source_map SET recordingId = NULL, removedAt = :at WHERE recordingId = :id") suspend fun detachSources(id: String, at: Long)
+    @Query("SELECT * FROM source_map WHERE recorderId = :recorder") fun sourcesFlow(recorder: String): Flow<List<SourceMap>>
+    @Query("DELETE FROM source_map WHERE recorderId = :recorder AND date = :date AND name = :name AND durationS = :durationS") suspend fun deleteSource(recorder: String, date: String, name: String, durationS: Int)
     @Query("DELETE FROM source_map WHERE recordingId IS NULL AND recorderId = :recorder") suspend fun forgetRemoved(recorder: String)
     @Query("SELECT COUNT(*) FROM source_map WHERE recordingId IS NULL AND recorderId = :recorder") fun removedCount(recorder: String): Flow<Int>
 

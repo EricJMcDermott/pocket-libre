@@ -5,6 +5,8 @@ import android.app.Activity
 import android.bluetooth.BluetoothAdapter
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -58,6 +60,7 @@ import androidx.navigation.navArgument
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.pocketlibre.android.Event
+import org.pocketlibre.android.CrashLog
 import org.pocketlibre.android.Graph
 import org.pocketlibre.android.data.Export
 import org.pocketlibre.android.data.ExportKind
@@ -91,7 +94,11 @@ import org.pocketlibre.android.ui.library.LibraryScreen
 import org.pocketlibre.android.ui.library.TasksModel
 import org.pocketlibre.android.ui.library.WelcomeScreen
 import org.pocketlibre.android.ui.library.needsAndroid
+import org.pocketlibre.android.ui.library.onPocket
 import org.pocketlibre.android.ui.library.taskActions
+import org.pocketlibre.android.ui.recorder.OnPocket
+import org.pocketlibre.android.ui.recorder.OnPocketActions
+import org.pocketlibre.android.ui.recorder.OnPocketScreen
 import org.pocketlibre.android.ui.recorder.RecorderActions
 import org.pocketlibre.android.ui.recorder.RecorderModel
 import org.pocketlibre.android.ui.recorder.RecorderScreen
@@ -169,6 +176,7 @@ fun AppUi(graph: Graph) {
                 composable("ask/{ids}") { AskRoute(graph, nav, it.arguments?.getString("ids").orEmpty().split(",")) }
                 composable("search") { SearchRoute(graph, nav) }
                 composable("recorder") { RecorderRoute(graph, nav) }
+                composable("on-pocket") { OnPocketRoute(graph, nav) }
                 composable("settings") { SettingsRoute(graph, nav) }
                 composable("claude") { SettingsRoute(graph, nav, claude = true) }
                 composable("mac") { MacRoute(graph, nav) }
@@ -263,16 +271,16 @@ private fun LibraryRoute(graph: Graph, nav: NavHostController) {
         override fun fix() { graph.recorder.state.value.trouble?.let(fix) }
         override fun dismissProblem() = graph.recorder.clearTrouble()
     })
-    deleting?.let { ids -> Delete(graph, ids, { deleting = null }) { both -> deleting = null; m.delete(ids, both) } }
+    deleting?.let { ids -> Delete(graph, ids, { deleting = null }) { mac, pocket -> deleting = null; m.delete(ids, mac, pocket) } }
 }
 
 @Composable
-private fun Delete(graph: Graph, ids: List<String>, onDismiss: () -> Unit, onDelete: (Boolean) -> Unit) {
-    var onRecorder by remember { mutableStateOf(false) }
+private fun Delete(graph: Graph, ids: List<String>, onDismiss: () -> Unit, onDelete: (Boolean, Boolean) -> Unit) {
+    var onPocket by remember { mutableStateOf(false) }
     val settings by graph.prefs.settings.collectAsStateWithLifecycle()
-    LaunchedEffect(ids) { onRecorder = ids.any { graph.library.dao.sourcesOf(it).isNotEmpty() } }
+    LaunchedEffect(ids) { onPocket = graph.onPocket(ids).isNotEmpty() }
     Sheet(onDismiss, if (ids.size == 1) "Delete this recording?" else "Delete ${ids.size} recordings?") {
-        DeleteSheet(ids.size, onRecorder, settings.hubName, onDelete, onDismiss)
+        DeleteSheet(ids.size, onPocket, settings.hubName, onDelete, onDismiss)
     }
 }
 
@@ -343,7 +351,7 @@ private fun DetailRoute(graph: Graph, nav: NavHostController, id: String, at: Lo
         override fun summarize() { if (graph.prefs.settings.value.hasAiKey) m.planSummary() else nav.to("claude") }
         override fun stopSummary() = m.stopSummary()
         override fun dismissSummaryProblem() = m.dismissSummaryProblem()
-        override fun take(entry: SummaryEntry) = m.take(entry)
+        override fun take(entries: List<SummaryEntry>) = m.take(entries)
         override fun transcribe() { if (state.complete) again = true else m.transcribe() }
         override fun identifySpeakers() = m.identifySpeakers()
         override fun stopWork(id: String) = m.stop(id)
@@ -368,7 +376,7 @@ private fun DetailRoute(graph: Graph, nav: NavHostController, id: String, at: Lo
     if (language) Sheet({ language = false }, "Language of this recording") { LanguageChoice(state.languageTag) { tag -> language = false; m.setLanguage(tag, state.complete || state.silent) } }
     if (again) Sheet({ again = false }, "Transcribe again?") { AgainSheet({ again = false; m.transcribe() }) { again = false } }
     if (settling) Sheet({ settling = false }, "Which version do you want?") { ConflictSheet(conflicts, graph.prefs.settings.value.hubName ?: "your Mac", m::resolve) }
-    if (deleting) Delete(graph, listOf(id), { deleting = false }) { both -> deleting = false; m.delete(both) }
+    if (deleting) Delete(graph, listOf(id), { deleting = false }) { mac, pocket -> deleting = false; m.delete(mac, pocket) }
     if (exporting) {
         var size by remember { mutableStateOf("") }
         LaunchedEffect(Unit) { size = m.size() }
@@ -462,8 +470,24 @@ private fun RecorderRoute(graph: Graph, nav: NavHostController) {
                 m.setFetchInBackground(on)
             }
             override fun forget() = m.forget()
+            override fun tidy() = nav.to("on-pocket")
         })
     }
+}
+
+@Composable
+private fun OnPocketRoute(graph: Graph, nav: NavHostController) {
+    val m = model { RecorderModel(graph) }
+    val state by m.onPocket.collectAsStateWithLifecycle()
+    val fix = rememberFix(m.permissions) { m.look() }
+    LaunchedEffect(Unit) { if (graph.recorder.state.value.let { it.onPocket == null && !it.busy }) m.look() }
+    OnPocketScreen(state, object : OnPocketActions {
+        override fun back() { nav.popBackStack() }
+        override fun look() = m.look()
+        override fun cancel() = m.cancel()
+        override fun fix() { m.trouble?.let { if (it.needsAndroid) fix(it) else m.look() } }
+        override fun delete(items: List<OnPocket>) = m.remove(items)
+    })
 }
 
 @Composable
@@ -484,6 +508,11 @@ private fun SettingsRoute(graph: Graph, nav: NavHostController, claude: Boolean 
         override fun importModel() = model.launchOr(arrayOf("*/*")) {}
         override fun saveKey(key: String) = m.saveKey(key)
         override fun checkKey() = m.checkKey()
+        override fun copyCrashLog() {
+            val text = CrashLog.read() ?: return
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Pochette crash log", text))
+            graph.say("Crash log copied", "Remove it") { CrashLog.clear() }
+        }
         override fun removeKey() = m.removeKey()
         override fun console() { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://console.anthropic.com/settings/keys"))) } }
     }

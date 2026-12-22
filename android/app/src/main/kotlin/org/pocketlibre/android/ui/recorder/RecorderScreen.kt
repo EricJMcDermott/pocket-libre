@@ -91,6 +91,7 @@ interface RecorderActions {
     fun setFetchOnOpen(on: Boolean) {}
     fun setFetchInBackground(on: Boolean) {}
     fun forget() {}
+    fun tidy() {}
 }
 
 @Composable
@@ -228,6 +229,7 @@ private fun ColumnScope.Paired(s: RecorderView, actions: RecorderActions) {
         ToggleRow("In the background too", s.fetchInBackground, actions::setFetchInBackground, detail = "Uses some battery and shows a notification")
         if (s.removed > 0) LinkRow("Fetch deleted recordings again", actions::fetchRemoved, detail = "${Words.count(s.removed, "recording")} you deleted here may still be on your Pocket", chevron = false)
         SectionLabel("This Pocket")
+        LinkRow("Free up space", actions::tidy, detail = "Choose recordings to delete from your Pocket")
         LinkRow("Disconnect from this phone", { forgetting = true }, color = c.danger, chevron = false)
         if (s.firmware != null) Text("Firmware ${s.firmware}", Modifier.padding(horizontal = Pocket.margin, vertical = 12.dp), style = Type.meta, color = c.quiet)
     }

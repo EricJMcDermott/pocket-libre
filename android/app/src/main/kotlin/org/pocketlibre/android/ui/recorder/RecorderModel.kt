@@ -20,6 +20,7 @@ import org.pocketlibre.android.data.Settings
 import org.pocketlibre.android.recorder.Found
 import org.pocketlibre.android.recorder.Phase
 import org.pocketlibre.android.recorder.RecorderState
+import org.pocketlibre.android.recorder.Removal
 import org.pocketlibre.android.recorder.Trouble
 import org.pocketlibre.android.ui.common.Words
 import org.pocketlibre.android.ui.library.fraction
@@ -42,6 +43,8 @@ fun recorderView(row: RecorderRow?, state: RecorderState, looking: Looking, remo
         name = row?.name?.ifBlank { null } ?: "Your Pocket",
         status = when {
             state.busy -> state.words()
+            state.skipped > 0 -> (if ((state.brought ?: 0) > 0) "${Words.count(state.brought ?: 0, "new recording")} fetched. " else "") +
+                "${Words.count(state.skipped, "recording")} couldn't be read and ${if (state.skipped == 1) "stays" else "stay"} on your Pocket"
             state.missing > 0 -> "${Words.count(state.missing, "recording")} still on your Pocket"
             state.brought != null && state.brought > 0 -> "${Words.count(state.brought, "new recording")} fetched"
             state.brought == 0 -> "Everything is on this phone"
@@ -69,6 +72,14 @@ class RecorderModel(private val graph: Graph) : ViewModel() {
     private val removed = dao.recorderFlow().flatMapLatest { r -> if (r == null) flowOf(0) else dao.removedCount(r.id) }
     val state: StateFlow<RecorderView?> = combine(dao.recorderFlow(), recorder.state, looking, removed, graph.prefs.settings, ::recorderView)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val onPocket: StateFlow<OnPocketView> = combine(
+        recorder.state, dao.recorderFlow().flatMapLatest { r -> if (r == null) flowOf(emptyList()) else dao.sourcesFlow(r.id) }, graph.library.recordings(), ::onPocketView,
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OnPocketView())
+
+    fun look() { recorder.look() }
+    fun remove(items: List<OnPocket>) = recorder.remove(items.map { Removal(it.remote, withoutCopy = !it.here) })
 
     fun search() {
         recorder.clearTrouble()

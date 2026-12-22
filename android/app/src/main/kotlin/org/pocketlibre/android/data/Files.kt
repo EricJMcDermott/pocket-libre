@@ -14,7 +14,8 @@ import java.io.InputStream
 import java.security.MessageDigest
 
 /** Why a file can't be added, in words for the person who picked it. */
-class ImportException(message: String, cause: Throwable? = null) : IOException(message, cause)
+open class ImportException(message: String, cause: Throwable? = null) : IOException(message, cause)
+class NoSpaceException(cause: Throwable? = null) : ImportException("There isn't enough free space on this phone. Free up some space, then try again.", cause)
 
 data class AudioFacts(val durationMs: Long, val mime: String)
 
@@ -36,8 +37,13 @@ class AudioStore(context: Context) {
 
     fun requireSpace(bytes: Long) {
         if (freeBytes() < bytes + RESERVE) {
-            throw ImportException("There isn't enough free space on this phone. Free up some space, then try again.")
+            throw NoSpaceException()
         }
+    }
+
+    /** Reads the whole file: the size alone says nothing about what is in it. */
+    fun isIntact(recording: Recording): Boolean = audioFile(recording).let { f ->
+        f.isFile && f.length() == recording.sizeBytes && runCatching { sha256(f) == recording.sha256 }.getOrDefault(false)
     }
 
     fun deleteFiles(recording: Recording) {
@@ -68,7 +74,7 @@ class AudioStore(context: Context) {
         } catch (e: IOException) {
             target.delete()
             if (e is ImportException) throw e
-            if (freeBytes() < RESERVE / 2) throw ImportException("There isn't enough free space on this phone. Free up some space, then try again.", e)
+            if (freeBytes() < RESERVE / 2) throw NoSpaceException(e)
             throw ImportException("The file couldn't be read all the way through. Try again, or choose another copy of it.", e)
         }
         if (total == 0L) {

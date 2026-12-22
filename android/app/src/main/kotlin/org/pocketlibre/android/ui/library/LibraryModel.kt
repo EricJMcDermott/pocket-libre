@@ -19,18 +19,21 @@ import org.pocketlibre.android.data.RecordingTag
 import org.pocketlibre.android.data.TagRow
 import org.pocketlibre.android.recorder.Phase
 import org.pocketlibre.android.recorder.RecorderState
+import org.pocketlibre.android.recorder.Removal
 import org.pocketlibre.android.recorder.Trouble
 import org.pocketlibre.android.ui.common.Tag
 import org.pocketlibre.android.ui.common.Words
 import org.pocketlibre.android.ui.tasks.TaskActions
 import org.pocketlibre.android.ui.tasks.TaskItem
+import org.pocketlibre.core.protocol.RemoteRecording
 import org.pocketlibre.core.text.Clock
 
 fun RecorderState.words(): String = when (phase) {
     Phase.CONNECTING -> "Connecting to your Pocket"
     Phase.PAIRING -> "Connecting to your Pocket"
     Phase.LOOKING -> "Looking for new recordings"
-    Phase.FETCHING -> transfer?.let { if (it.count > 1) "Fetching recording ${it.index} of ${it.count}" else "Fetching a recording" } ?: "Fetching"
+    Phase.FETCHING -> transfer?.let { if (it.count > 1) "Fetching recording ${it.index} of ${it.count}" else "Fetching a recording" }?.let { if (fellBack) "$it, now over Bluetooth" else it } ?: "Fetching"
+    Phase.DELETING -> "Deleting from your Pocket"
     Phase.WAITING, Phase.IDLE -> ""
 }
 
@@ -87,20 +90,34 @@ class LibraryModel(private val graph: Graph) : ViewModel() {
     fun clearSelection() { selection.value = emptySet() }
     fun play(id: String) { viewModelScope.launch { dao.recording(id)?.let(graph.playback::toggle) } }
 
-    fun delete(ids: List<String>, alsoOnMac: Boolean) {
+    fun delete(ids: List<String>, alsoOnMac: Boolean, alsoOnPocket: Boolean) {
         clearSelection()
-        graph.scope.launch { graph.remove(ids, alsoOnMac) }
+        graph.scope.launch { graph.remove(ids, alsoOnMac, alsoOnPocket) }
     }
 }
 
-/** Stops everything that still uses a recording, then deletes it. */
-suspend fun Graph.remove(ids: List<String>, alsoOnMac: Boolean) {
+/** What the paired recorder still has of these, as far as anyone knows. */
+suspend fun Graph.onPocket(ids: List<String>): List<Removal> {
+    val recorder = library.dao.recorder()?.takeIf { it.confirmed } ?: return emptyList()
+    return ids.flatMap { library.dao.sourcesOf(it) }.filter { it.recorderId == recorder.id }.map { Removal(RemoteRecording(it.date, it.name, it.durationS), withoutCopy = true) }
+}
+
+/** Stops everything that still uses a recording, then deletes it, and on the Pocket too if that was asked for. */
+suspend fun Graph.remove(ids: List<String>, alsoOnMac: Boolean, alsoOnPocket: Boolean = false) {
+    val there = if (alsoOnPocket) onPocket(ids) else emptyList()
+    if (there.isNotEmpty() && ids.any { id -> library.dao.recording(id)?.let { !files.isIntact(it) } == true }) {
+        // The copy on the recorder may be the only good one left.
+        say("Nothing was deleted: the audio on this phone is damaged. Delete it here only, then fetch it from your Pocket again.")
+        return
+    }
     for (id in ids) {
         playback.stop(id)
         processor.cancelAll(id)
         library.delete(id, alsoOnMac)
     }
-    say(if (ids.size == 1) "Recording deleted" else "${ids.size} recordings deleted")
+    val what = if (ids.size == 1) "Recording deleted" else "${ids.size} recordings deleted"
+    say(if (there.isEmpty()) what else "$what here. Your Pocket is next")
+    if (there.isNotEmpty()) recorder.remove(there)
 }
 
 class TasksModel(private val graph: Graph) : ViewModel() {
