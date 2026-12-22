@@ -64,7 +64,9 @@ class AndroidRadio(private val context: Context) : Radio {
         val scanner = adapter?.bluetoothLeScanner ?: run { close(PocketException("Bluetooth is off.")); return@callbackFlow }
         val found = LinkedHashMap<String, Found>()
         val callback = object : ScanCallback() {
-            override fun onScanResult(type: Int, result: ScanResult) {
+            override fun onScanResult(type: Int, result: ScanResult) { runCatching { seen(result) } }
+
+            private fun seen(result: ScanResult) {
                 val name = result.scanRecord?.deviceName ?: result.device.name
                 val services = result.scanRecord?.serviceUuids.orEmpty().map { it.uuid }
                 if (name?.startsWith(Pocket.NAME_PREFIX, ignoreCase = true) != true && Pocket.ADVERTISED_SERVICES.none { it in services }) return
@@ -76,12 +78,18 @@ class AndroidRadio(private val context: Context) : Radio {
         }
         // Names can't be matched by prefix in a filter, so the services are filtered and the name is checked above.
         val filters = Pocket.ADVERTISED_SERVICES.map { ScanFilter.Builder().setServiceUuid(ParcelUuid(it)).build() } + ScanFilter.Builder().build()
-        scanner.startScan(filters, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
+        try {
+            scanner.startScan(filters, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
+        } catch (e: RuntimeException) {
+            // The permission or Bluetooth itself went away a moment ago.
+            close(PocketException("Looking for recorders failed.", e))
+            return@callbackFlow
+        }
         awaitClose { runCatching { scanner.stopScan(callback) } }
     }
 
     override suspend fun connect(address: String, whenever: Boolean): PocketLink {
-        val device = adapter?.getRemoteDevice(address) ?: throw PocketException("Bluetooth is off.")
+        val device = runCatching { adapter?.getRemoteDevice(address) }.getOrNull() ?: throw PocketException("Bluetooth is off.")
         return BleLink.connect(context, device, whenever)
     }
 
@@ -106,7 +114,13 @@ class PocketHotspot(context: Context) : HostWifi {
             override fun onUnavailable() { joined.complete(null) }
         }
         callback = listener
-        connectivity.requestNetwork(request, listener, timeoutMs.toInt())
+        try {
+            connectivity.requestNetwork(request, listener, timeoutMs.toInt())
+        } catch (_: RuntimeException) {
+            // Not allowed on this phone, or too many requests: the same as not getting in.
+            callback = null
+            return null
+        }
         return withTimeoutOrNull(timeoutMs + 1_000) { joined.await() }?.socketFactory
     }
 

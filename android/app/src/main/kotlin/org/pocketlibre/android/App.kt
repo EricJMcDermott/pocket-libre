@@ -1,6 +1,5 @@
 package org.pocketlibre.android
 
-import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -33,6 +32,9 @@ import org.pocketlibre.android.playback.Playback
 import org.pocketlibre.android.recorder.AndroidRadio
 import org.pocketlibre.android.recorder.Radio
 import org.pocketlibre.android.recorder.RecorderManager
+import org.pocketlibre.android.recorder.Removed
+import org.pocketlibre.android.recorder.Trouble
+import org.pocketlibre.android.ui.common.Words
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.pocketlibre.android.data.Added
 import org.pocketlibre.android.data.ImportException
@@ -46,7 +48,7 @@ sealed interface Event {
 
 /** The app's parts, put together once. */
 class Graph(val context: Context, val radio: Radio = AndroidRadio(context)) {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CrashLog.handler)
     val vault = KeystoreVault()
     val prefs = Prefs(context, vault)
     val files = AudioStore(context)
@@ -54,17 +56,11 @@ class Graph(val context: Context, val radio: Radio = AndroidRadio(context)) {
     val importer = Importer(library, files)
     val ownModel = File(files.models, "own.bin")
 
-    /** Below this the accurate model would push other apps out of memory, or be stopped itself. */
-    val smallPhone: Boolean = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem < 3_500_000_000
-
     val processor = Processor(
         scope, library, files, prefs, MediaDecoder(),
         engines = {
-            val source = when (prefs.settings.value.model) {
-                ModelChoice.OWN -> if (ownModel.exists()) ModelSource.OnDisk(ownModel) else ModelSource.Bundled(WhisperEngine.ACCURATE)
-                ModelChoice.FAST -> ModelSource.Bundled(WhisperEngine.FAST)
-                ModelChoice.ACCURATE -> ModelSource.Bundled(if (smallPhone) WhisperEngine.FAST else WhisperEngine.ACCURATE)
-            }
+            val own = prefs.settings.value.model == ModelChoice.OWN && ownModel.exists()
+            val source = if (own) ModelSource.OnDisk(ownModel) else ModelSource.Bundled(WhisperEngine.MODEL)
             WhisperEngine.open(context.assets, context.applicationInfo.nativeLibraryDir, source)
         },
         voices = SherpaDiarizer(context.assets),
@@ -75,6 +71,7 @@ class Graph(val context: Context, val radio: Radio = AndroidRadio(context)) {
     val recorder = RecorderManager(
         scope, radio, library, files, importer, vault,
         onArrived = { processor.arrived(it) },
+        onRemoved = ::report,
         keepAlive = { QuietService.start(context, RecorderService::class.java) },
     )
     val assistant = Assistant(scope, library, prefs)
@@ -84,6 +81,20 @@ class Graph(val context: Context, val radio: Radio = AndroidRadio(context)) {
     val events = MutableSharedFlow<Event>(extraBufferCapacity = 8)
 
     fun say(text: String, action: String? = null, run: suspend () -> Unit = {}) { events.tryEmit(Event.Message(text, action, run)) }
+
+    private fun report(r: Removed) {
+        val left = r.left.size
+        val text = listOfNotNull(
+            if (r.gone > 0) "${Words.count(r.gone, "recording")} deleted from your Pocket" else null,
+            if (r.unsafe > 0) "${Words.count(r.unsafe, "recording")} kept there, because the copy on this phone isn't complete" else null,
+            when {
+                left == 0 -> null
+                r.trouble == Trouble.NOT_FOUND -> "Your Pocket didn't answer, so ${Words.count(left, "recording")} may still be on it"
+                else -> "${Words.count(left, "recording")} may still be on your Pocket"
+            },
+        ).joinToString(". ")
+        if (left > 0) say(text, "Try again") { recorder.remove(r.left) } else say(text)
+    }
 
     /** Copies the files in, one after the other, and opens a single one right away. */
     fun import(uris: List<Uri>) {
@@ -141,6 +152,8 @@ class PocketApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
+        graph.scope.launch(Dispatchers.IO) { CrashLog.collect(this@PocketApp) }
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = graph.resume()
             override fun onStop(owner: LifecycleOwner) = graph.leave()

@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.pocketlibre.android.CrashLog
 import org.pocketlibre.android.MainActivity
 import org.pocketlibre.android.PocketApp
 import org.pocketlibre.android.R
@@ -51,20 +52,22 @@ class PhoneConditions(private val context: Context) : Conditions {
  * scope; this only keeps the process from being stopped half-way.
  */
 abstract class QuietService : Service() {
-    protected val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    protected val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + CrashLog.handler)
     protected abstract val notificationId: Int
     protected abstract val type: Int
     private var wake: PowerManager.WakeLock? = null
+    private var lastStart = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStart = startId
         try {
             startForeground(notificationId, notification("Pochette", null), type)
         } catch (e: Exception) {
             // Not allowed from the background, or a permission is gone: the work goes on while the app lives.
             Log.w("PocketLibre", "no foreground service", e)
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         if (wake == null) {
@@ -82,10 +85,14 @@ abstract class QuietService : Service() {
     /** Updates the notification until there is nothing left to do, then calls [end]. */
     protected abstract suspend fun watch()
 
-    protected fun end() {
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
-    }
+    /**
+     * Stops the service unless it was asked for again in the meantime.
+     *
+     * Android ends the whole app when a service it was told to start stops before
+     * it has shown its notification, which a plain `stopSelf` does whenever new
+     * work arrives just as the old work ends.
+     */
+    protected fun end(): Boolean = stopSelfResult(lastStart).also { if (it) stopForeground(STOP_FOREGROUND_REMOVE) }
 
     protected fun notification(title: String, text: String?, progress: Float? = null): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -143,8 +150,7 @@ class TranscriptionService : QuietService() {
         hold(true)
         graph.processor.active.collect { job ->
             if (job == null) {
-                delay(1_500)
-                if (graph.processor.active.value == null) end()
+                do delay(1_500) while (graph.processor.active.value == null && !end())
                 return@collect
             }
             val title = graph.library.dao.recording(job.recordingId)?.title ?: "Recording"
@@ -157,7 +163,7 @@ class TranscriptionService : QuietService() {
     override fun onTimeout(startId: Int, fgsType: Int) {
         val graph = (application as PocketApp).graph
         graph.scope.launch { graph.processor.pause() }
-        end()
+        if (!end()) stopForeground(STOP_FOREGROUND_REMOVE)
     }
 }
 
@@ -172,14 +178,14 @@ class RecorderService : QuietService() {
             when {
                 s.phase == Phase.WAITING && background -> show(notification("Ready for your Pocket", "New recordings are fetched when it's near"))
                 !s.busy -> {
-                    delay(1_500)
-                    if (!graph.recorder.state.value.busy && graph.recorder.state.value.phase != Phase.WAITING) end()
+                    fun idle() = graph.recorder.state.value.let { !it.busy && it.phase != Phase.WAITING }
+                    do delay(1_500) while (idle() && !end())
                     return@collect
                 }
                 else -> {
                     val t = s.transfer
                     show(
-                        if (t == null) notification("Pocket", if (s.phase == Phase.CONNECTING) "Connecting" else "Looking for new recordings")
+                        if (t == null) notification("Pocket", when (s.phase) { Phase.CONNECTING -> "Connecting"; Phase.DELETING -> "Deleting recordings on it"; else -> "Looking for new recordings" })
                         else notification("Fetching recordings", "${t.index} of ${t.count}", if (t.total > 0) t.received.toFloat() / t.total else 0f),
                     )
                 }

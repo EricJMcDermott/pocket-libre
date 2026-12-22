@@ -56,7 +56,6 @@ data class SettingsView(
     val settings: Settings = Settings(),
     val recorder: String? = null,
     val mac: String? = null,
-    val smallPhone: Boolean = false,
     val hasOwnModel: Boolean = false,
     val importingModel: Boolean = false,
     val used: String = "",
@@ -65,6 +64,8 @@ data class SettingsView(
     /** The outcome of the last check: whether it worked, and what to say. */
     val keyResult: Pair<Boolean, String>? = null,
     val tags: List<Tag> = emptyList(),
+    /** When the app last came to grief, in words, if it ever did. */
+    val crashed: String? = null,
 )
 
 interface SettingsActions {
@@ -81,11 +82,11 @@ interface SettingsActions {
     fun checkKey() {}
     fun removeKey() {}
     fun console() {}
+    fun copyCrashLog() {}
 }
 
 private fun ModelChoice.title() = when (this) {
-    ModelChoice.ACCURATE -> "Accurate"
-    ModelChoice.FAST -> "Faster"
+    ModelChoice.BUILT_IN -> "Built in"
     ModelChoice.OWN -> "Your own model"
 }
 
@@ -107,7 +108,7 @@ fun SettingsScreen(state: SettingsView, actions: SettingsActions) {
             ToggleRow("Transcribe new recordings", s.transcribe, { on -> actions.change { it.copy(transcribe = on) } }, detail = "Happens on this phone, without internet")
             ToggleRow("Tell speakers apart", s.speakers, { on -> actions.change { it.copy(speakers = on) } }, detail = "Voices are compared within one recording and not remembered")
             LinkRow("Language", { language = true }, value = Words.language(s.language))
-            LinkRow("Quality", { model = true }, value = s.model.title())
+            LinkRow("Speech model", { model = true }, value = s.model.title())
             SectionLabel("Tags")
             state.tags.forEach { t ->
                 Row(Modifier.fillMaxWidth().padding(start = Pocket.margin, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -125,6 +126,7 @@ fun SettingsScreen(state: SettingsView, actions: SettingsActions) {
                 }
             }
             LinkRow("Open-source licences", actions::licences)
+            if (state.crashed != null) LinkRow("Copy last crash log", actions::copyCrashLog, detail = "${state.crashed}. It stays on this phone until you paste it somewhere", chevron = false)
             Text(
                 "${state.used}\n\nEverything is stored in this app only, and isn't part of Android's backup. If you uninstall it, your recordings are gone. Export what you want to keep, or connect your Mac.\n\nNot made or endorsed by the maker of Pocket.",
                 Modifier.padding(horizontal = Pocket.margin, vertical = 12.dp), style = Type.meta, color = c.quiet,
@@ -133,7 +135,7 @@ fun SettingsScreen(state: SettingsView, actions: SettingsActions) {
         }
     }
     if (language) Sheet({ language = false }, "Language") { LanguageChoice(s.language) { v -> actions.change { it.copy(language = v) }; language = false } }
-    if (model) Sheet({ model = false }, "Quality") {
+    if (model) Sheet({ model = false }, "Speech model") {
         ModelSheet(state, { v -> actions.change { it.copy(model = v) }; model = false }, actions::importModel)
     }
 }
@@ -149,8 +151,7 @@ fun ModelSheet(state: SettingsView, onChoose: (ModelChoice) -> Unit, onImport: (
     val c = Pocket.colors
     val m = state.settings.model
     Column {
-        ChoiceRow(ModelChoice.ACCURATE.title(), m == ModelChoice.ACCURATE, { onChoose(ModelChoice.ACCURATE) }, if (state.smallPhone) "This phone has too little memory for it, so Faster is used" else "Fewer mistakes, especially in German and Italian")
-        ChoiceRow(ModelChoice.FAST.title(), m == ModelChoice.FAST, { onChoose(ModelChoice.FAST) }, "Finishes sooner, with more mistakes")
+        ChoiceRow(ModelChoice.BUILT_IN.title(), m == ModelChoice.BUILT_IN, { onChoose(ModelChoice.BUILT_IN) }, "Whisper Large v3 Turbo. Strong in German, Italian and English")
         if (state.hasOwnModel) ChoiceRow(ModelChoice.OWN.title(), m == ModelChoice.OWN, { onChoose(ModelChoice.OWN) }, "From a file you added")
         LinkRow(if (state.hasOwnModel) "Replace your own model" else "Add your own model", onImport, detail = if (state.importingModel) "Copying…" else "For experts: a Whisper model in ggml format", chevron = false, color = c.action)
     }

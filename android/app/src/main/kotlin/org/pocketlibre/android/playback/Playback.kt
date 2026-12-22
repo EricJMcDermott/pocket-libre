@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -95,7 +96,7 @@ interface Playback {
     fun stop(recordingId: String? = null)
 }
 
-/** The app's side of [PlaybackService]. Call from the main thread. */
+/** The app's side of [PlaybackService]. Media3 throws when it is called from any thread but the main one. */
 class MediaPlayback(private val context: Context, private val scope: CoroutineScope, private val files: AudioStore, private val library: Library) : Playback {
     private val current = MutableStateFlow(PlaybackState())
     override val state: StateFlow<PlaybackState> = current.asStateFlow()
@@ -103,11 +104,18 @@ class MediaPlayback(private val context: Context, private val scope: CoroutineSc
     private var waiting: MutableList<(MediaController) -> Unit>? = null
     private var ticker: Job? = null
 
-    private fun withController(block: (MediaController) -> Unit) {
+    private fun withController(block: (MediaController) -> Unit) = onMain { connected(block) }
+
+    private fun onMain(block: () -> Unit) { if (Looper.myLooper() == Looper.getMainLooper()) block() else context.mainExecutor.execute(block) }
+
+    private fun connected(block: (MediaController) -> Unit) {
         controller?.let { return block(it) }
         waiting?.let { it += block; return }
         waiting = mutableListOf(block)
-        val future = MediaController.Builder(context, SessionToken(context, ComponentName(context, PlaybackService::class.java))).buildAsync()
+        val future = MediaController.Builder(context, SessionToken(context, ComponentName(context, PlaybackService::class.java))).setListener(object : MediaController.Listener {
+            // Android stopped the service. The next tap connects again instead of talking to nobody.
+            override fun onDisconnected(gone: MediaController) { if (controller === gone) controller = null }
+        }).buildAsync()
         future.addListener({
             val queued = waiting.orEmpty()
             waiting = null
@@ -222,9 +230,9 @@ class MediaPlayback(private val context: Context, private val scope: CoroutineSc
         withController { it.setPlaybackSpeed(speed) }
     }
 
-    override fun stop(recordingId: String?) {
-        val c = controller ?: return
-        if (recordingId != null && c.currentMediaItem?.mediaId != recordingId) return
+    override fun stop(recordingId: String?) = onMain {
+        val c = controller ?: return@onMain
+        if (recordingId != null && c.currentMediaItem?.mediaId != recordingId) return@onMain
         remember()
         c.stop()
         c.clearMediaItems()

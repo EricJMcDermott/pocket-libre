@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.pocketlibre.android.BuildConfig
+import org.pocketlibre.android.CrashLog
 import org.pocketlibre.android.Graph
 import org.pocketlibre.android.ai.Assistant
 import org.pocketlibre.android.data.ImportException
@@ -34,13 +35,15 @@ private data class Local(val importing: Boolean = false, val checking: Boolean =
 class SettingsModel(private val graph: Graph) : ViewModel() {
     private val local = MutableStateFlow(Local())
 
-    val state: StateFlow<SettingsView> = combine(graph.prefs.settings, graph.library.dao.recorderFlow(), graph.library.recordings(), local, graph.library.dao.tags()) { s, recorder, recordings, l, tags ->
+    private val view = combine(graph.prefs.settings, graph.library.dao.recorderFlow(), graph.library.recordings(), local, graph.library.dao.tags()) { s, recorder, recordings, l, tags ->
         SettingsView(
-            s, recorder?.takeIf { it.confirmed }?.let { it.name.ifBlank { "Connected" } }, s.hubName, graph.smallPhone, graph.ownModel.exists(), l.importing,
+            s, recorder?.takeIf { it.confirmed }?.let { it.name.ifBlank { "Connected" } }, s.hubName, graph.ownModel.exists(), l.importing,
             "${Words.count(recordings.size, "recording")}, ${Words.size(recordings.sumOf { it.sizeBytes })} of audio on this phone.",
             BuildConfig.VERSION_NAME, l.checking, l.result, tags.map { Tag(it.id, it.name) },
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsView(graph.prefs.settings.value))
+    }
+    val state: StateFlow<SettingsView> = combine(view, CrashLog.last) { v, crash -> v.copy(crashed = crash?.let(Words::full)) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsView(graph.prefs.settings.value))
 
     fun change(change: (Settings) -> Settings) = graph.prefs.update(change)
 

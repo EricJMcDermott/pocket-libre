@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.pocketlibre.android.asr.AudioDecoder
 import org.pocketlibre.android.asr.SpeechEngine
 import org.pocketlibre.android.asr.Transcriber
@@ -119,6 +120,7 @@ class Processor(
         synchronized(this) { current = job.id to work }
         work.join()
         synchronized(this) { current = null }
+        if (library.dao.recording(job.recordingId) == null) files.pcmFile(job.recordingId).delete()
     }
 
     private suspend fun finish(id: String, state: String, error: String?) {
@@ -129,7 +131,7 @@ class Processor(
 
     private fun explain(e: Throwable): String = when {
         e is ImportException -> e.message!!
-        e is OutOfMemoryError -> "This phone ran out of memory. Close other apps, or choose the faster model in Settings."
+        e is OutOfMemoryError -> "This phone ran out of memory. Close other apps, then try again."
         files.freeBytes() < AudioStore.RESERVE -> "There isn't enough free space on this phone."
         e is IOException && e.message?.contains("model") == true -> "The speech model couldn't be opened."
         else -> "This didn't work. The recording itself is safe."
@@ -191,7 +193,8 @@ class Processor(
         val work = synchronized(this) { current?.takeIf { it.first == jobId }?.second } ?: return
         work.cancel()
         engine?.cancel()
-        work.join()
+        // A step that can't be interrupted may take a while; it finds nothing left to write to.
+        withTimeoutOrNull(2_000) { work.join() }
     }
 
     private fun releaseEngine() {
