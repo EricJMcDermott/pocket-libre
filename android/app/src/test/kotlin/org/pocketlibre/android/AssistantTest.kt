@@ -2,7 +2,9 @@ package org.pocketlibre.android
 
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
+import mockwebserver3.MockResponseBody
 import mockwebserver3.MockWebServer
+import okio.BufferedSink
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -17,6 +19,7 @@ import org.pocketlibre.core.ai.AiFailure
 import org.pocketlibre.core.ai.AnthropicClient
 import org.pocketlibre.core.transcript.Segment
 import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** Against a pretend Anthropic; the key is made up and nothing goes out. */
@@ -105,14 +108,34 @@ class AssistantTest {
 
     @Test fun `stop ends the request and keeps what came`() = runBlocking {
         val r = talk("Hallo zusammen")
-        server.enqueue(events(text("Es wurde vereinbart"), text("x".repeat(400)), *end).throttleBody(120, 300, TimeUnit.MILLISECONDS).build())
+        val stopped = CountDownLatch(1)
+        server.enqueue(MockResponse.Builder().addHeader("content-type", "text/event-stream").body(object : MockResponseBody {
+            override val contentLength = -1L
+            override fun writeTo(sink: BufferedSink) {
+                sink.writeUtf8("event: x\ndata: ${text("Es wurde vereinbart")}\n\n").flush()
+                stopped.await(10, TimeUnit.SECONDS)
+            }
+        }).build())
         val thread = ai.thread(listOf(r.id))
         ai.ask(thread, ai.planAsk(listOf(r.id), "Was?", thread))
         eventually("first words") { ai.answering.value.text.isNotEmpty() }
         ai.stopAnswer()
         eventually("stopped") { !ai.answering.value.running }
-        assertEquals(ChatMessage.INTERRUPTED, said(r).last().status)
+        stopped.countDown()
+        assertEquals("Es wurde vereinbart" to ChatMessage.INTERRUPTED, said(r).last().let { it.text to it.status })
         assertNull(ai.answering.value.failure)
+    }
+
+    @Test fun `a stopped summary leaves no error`() = runBlocking {
+        val r = talk("Hallo zusammen")
+        server.enqueue(MockResponse.Builder().headersDelay(5, TimeUnit.SECONDS).build())
+        ai.summarize(ai.planSummary(r.id))
+        eventually("sent") { server.requestCount == 1 }
+        ai.stopSummary()
+        eventually("stopped") { !ai.summarizing.value.running }
+        kotlinx.coroutines.delay(200)
+        assertNull(ai.summarizing.value.failure)
+        assertNull(b.dao.summary(r.id))
     }
 
     @Test fun `a long recording is summarised in parts, a summary never touches the notes`() = runBlocking {

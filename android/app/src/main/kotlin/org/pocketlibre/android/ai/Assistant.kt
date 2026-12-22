@@ -4,10 +4,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.pocketlibre.android.data.ChatMessage
@@ -188,6 +191,8 @@ class Assistant(
                     }
                 }
             } catch (e: AiException) {
+                // Stopping breaks the connection too, but that is no failure.
+                currentCoroutineContext().ensureActive()
                 failure = e
             } finally {
                 withContext(NonCancellable) {
@@ -247,7 +252,7 @@ class Assistant(
                 summary.value = Summarizing()
                 throw e
             } catch (e: AiException) {
-                summary.value = Summarizing(recording.id, failure = e)
+                if (isActive) summary.value = Summarizing(recording.id, failure = e) else summary.value = Summarizing()
             }
         }
     }
