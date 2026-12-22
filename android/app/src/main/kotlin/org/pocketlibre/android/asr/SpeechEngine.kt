@@ -27,7 +27,9 @@ sealed interface ModelSource {
 
 class WhisperEngine private constructor(private val whisper: Long, private val vad: Long, private val threads: Int) : SpeechEngine {
     private val codes = WhisperNative.languageCodes().split(",")
-    @Volatile private var closed = false
+    private var closed = false
+    /** Cancelling comes from another thread, and must never reach a model that is being freed. */
+    private val gate = Any()
 
     override fun speech(pcm: FloatArray): List<Span> {
         val found = WhisperNative.detectSpeech(vad, pcm) ?: throw IOException("speech detection failed")
@@ -42,19 +44,20 @@ class WhisperEngine private constructor(private val whisper: Long, private val v
     override fun transcribe(pcm: FloatArray, language: String): ByteArray? = WhisperNative.transcribe(whisper, pcm, language, threads)
 
     override fun cancel() {
-        if (!closed) WhisperNative.cancel(whisper)
+        synchronized(gate) { if (!closed) WhisperNative.cancel(whisper) }
     }
 
     override fun close() {
-        if (closed) return
-        closed = true
-        WhisperNative.close(whisper)
-        WhisperNative.closeVad(vad)
+        synchronized(gate) {
+            if (closed) return
+            closed = true
+            WhisperNative.close(whisper)
+            WhisperNative.closeVad(vad)
+        }
     }
 
     companion object {
-        const val ACCURATE = "models/ggml-small-q8_0.bin"
-        const val FAST = "models/ggml-base-q8_0.bin"
+        const val MODEL = "models/ggml-large-v3-turbo-q5_0.bin"
         private const val VAD = "models/ggml-silero-v5.1.2.bin"
 
         /** [assets] is null on a development machine, where the models are plain files under [root]. */

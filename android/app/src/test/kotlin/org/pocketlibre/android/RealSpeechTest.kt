@@ -51,11 +51,11 @@ class RealSpeechTest {
         val text = lines.joinToString(" ") { it.text }
     }
 
-    private suspend fun hear(wav: File, model: String = WhisperEngine.ACCURATE): Heard {
+    private suspend fun hear(wav: File): Heard {
         val r = b.recording(durationMs = (wav.length() - 44) / 32)
         wav.copyTo(b.files.audioFile(r), overwrite = true)
         val started = System.nanoTime()
-        Processor(b.scope, b.library, b.files, b.prefs, Wav, { WhisperEngine.open(null, libraries, ModelSource.Bundled(model), root = models) }, SherpaDiarizer(null, models), { null }).arrived(r)
+        Processor(b.scope, b.library, b.files, b.prefs, Wav, { WhisperEngine.open(null, libraries, ModelSource.Bundled(WhisperEngine.MODEL), root = models) }, SherpaDiarizer(null, models), { null }).arrived(r)
         eventually("done", 6 * 3_600_000) {
             val jobs = b.library.jobs.listOf(r.id)
             jobs.firstOrNull { it.state == "failed" }?.let { throw AssertionError("${it.kind}: ${it.error}") }
@@ -65,7 +65,7 @@ class RealSpeechTest {
         val done = b.dao.recording(r.id)!!
         val memory = File("/proc/self/status").readLines().first { it.startsWith("VmHWM") }.filter { it.isDigit() }.toLong() / 1024
         val lines = b.dao.segments(r.id, done.revision)
-        println("%s %s: %.0f s of audio in %.1f s, language %s, %d lines, %d voices, peak %d MB (this whole test process)".format(wav.name, model, r.durationMs / 1e3, seconds, done.detectedLanguage, lines.size, lines.mapNotNull { it.speakerId }.distinct().size, memory))
+        println("%s: %.0f s of audio in %.1f s, language %s, %d lines, %d voices, peak %d MB (this whole test process)".format(wav.name, r.durationMs / 1e3, seconds, done.detectedLanguage, lines.size, lines.mapNotNull { it.speakerId }.distinct().size, memory))
         assertTrue("times in order and within the recording", lines.zipWithNext().all { (x, y) -> x.startMs <= y.startMs } && lines.all { it.startMs >= 0 && it.endMs <= r.durationMs })
         return Heard(done, lines, seconds)
     }
@@ -110,9 +110,9 @@ class RealSpeechTest {
         assertTrue(wordErrors("And so my fellow Americans ask not what your country can do for you ask what you can do for your country", heard.text) < 0.05)
     }
 
-    private fun language(name: String, limit: Double, model: String = WhisperEngine.ACCURATE) = runBlocking {
+    private fun language(name: String, limit: Double) = runBlocking {
         val k = known(name)
-        val heard = hear(File(speech, "$name.wav"), model)
+        val heard = hear(File(speech, "$name.wav"))
         val rate = wordErrors(k.getValue("text").jsonPrimitive.content, heard.text)
         println("$name word errors: %.1f %%\n   ${heard.text.take(300)}".format(rate * 100))
         assertEquals("language found by itself", k.getValue("language").jsonPrimitive.content, heard.recording.detectedLanguage)
@@ -124,7 +124,6 @@ class RealSpeechTest {
     @Test fun `Italian phrase`() = language("phrase-it", 0.25)
     @Test fun `real German speakers`() = language("real-de", 0.20)
     @Test fun `real Italian speakers`() = language("real-it", 0.20)
-    @Test fun `real German speakers, faster model`() = language("real-de", 0.35, WhisperEngine.FAST)
 
     private fun voices(name: String) = runBlocking {
         val k = known(name)

@@ -1,4 +1,4 @@
-Whisper speech models (small, base), OpenAI
+Whisper speech model (large-v3-turbo), OpenAI
 MIT licence
 
 MIT License

@@ -36,6 +36,8 @@ class Transcriber(private val engine: SpeechEngine, private val preferred: List<
         var done = 0L
         val tally = HashMap<String, Long>()
         var language = forced
+        // A guess is checked again on the next window, so one odd moment can't decide the minutes after it.
+        var check = true
         windows.forEachIndexed { index, window ->
             val length = window.endMs - window.startMs
             if (window.endMs <= sink.checkpoint) {
@@ -45,8 +47,12 @@ class Transcriber(private val engine: SpeechEngine, private val preferred: List<
             currentCoroutineContext().ensureActive()
             sink.breathe()
             val audio = pcm.read(window.startMs, window.endMs)
-            if (forced.isEmpty() && (language.isEmpty() || index % RECHECK == 0)) {
+            if (index % RECHECK == 0) check = true
+            // A second or two of "ja, genau" could be anything.
+            if (forced.isEmpty() && (language.isEmpty() || check && length >= TELLING_MS)) {
+                val before = language
                 language = detect(pcm, windows, index, audio, language)
+                check = language != before
             }
             var segments = recognize(audio, language, window)
             if (forced.isEmpty() && unsure(segments)) {
@@ -57,6 +63,7 @@ class Transcriber(private val engine: SpeechEngine, private val preferred: List<
                     if (confidence(second) > confidence(segments) + 0.05f) {
                         segments = second
                         language = other
+                        check = true
                     }
                 }
             }
@@ -126,6 +133,7 @@ class Transcriber(private val engine: SpeechEngine, private val preferred: List<
 
     private companion object {
         const val RECHECK = 12
+        const val TELLING_MS = 5_000L
         const val SPEECH_BLOCK_MS = 300_000L
         const val SPEECH_SHARE = 0.04f
     }

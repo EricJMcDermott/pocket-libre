@@ -10,7 +10,8 @@ import org.pocketlibre.core.ai.AnthropicClient
 import org.pocketlibre.core.sync.HubLink
 import java.util.UUID
 
-enum class ModelChoice { ACCURATE, FAST, OWN }
+/** Up to 1.0.1 there were two bundled models; either now means the one there is. */
+enum class ModelChoice { BUILT_IN, OWN }
 
 data class Settings(
     val welcomed: Boolean = false,
@@ -18,7 +19,7 @@ data class Settings(
     val speakers: Boolean = true,
     /** Language tag, or empty to detect it. */
     val language: String = "",
-    val model: ModelChoice = ModelChoice.ACCURATE,
+    val model: ModelChoice = ModelChoice.BUILT_IN,
     val fetchOnOpen: Boolean = true,
     val fetchInBackground: Boolean = false,
     val aiModel: String = AnthropicClient.DEFAULT_MODEL,
@@ -47,7 +48,7 @@ class Prefs(context: Context, private val vault: Vault) {
         transcribe = store.getBoolean("transcribe", true),
         speakers = store.getBoolean("speakers", true),
         language = store.getString("language", "").orEmpty(),
-        model = runCatching { ModelChoice.valueOf(store.getString("model", null) ?: "ACCURATE") }.getOrDefault(ModelChoice.ACCURATE),
+        model = runCatching { ModelChoice.valueOf(store.getString("model", "").orEmpty()) }.getOrDefault(ModelChoice.BUILT_IN),
         fetchOnOpen = store.getBoolean("fetchOnOpen", true),
         fetchInBackground = store.getBoolean("fetchInBackground", false),
         aiModel = store.getString("claudeModel", null) ?: store.getString("aiModel", null)?.takeIf { it != OLD_DEFAULT } ?: AnthropicClient.DEFAULT_MODEL,

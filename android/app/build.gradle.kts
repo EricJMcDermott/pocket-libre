@@ -68,6 +68,9 @@ abstract class FetchDeps : DefaultTask() {
             into(root.resolve("assets/models"))
             rename { "pyannote-segmentation-3-0.onnx" }
         }
+        // Everything in this folder ends up in the app, so a model that was dropped has to go.
+        val wanted = props.stringPropertyNames().filter { it.endsWith(".file") }.map { root.resolve(props.getProperty(it)) } + root.resolve("assets/models/pyannote-segmentation-3-0.onnx")
+        root.resolve("assets/models").listFiles().orEmpty().filter { it !in wanted }.forEach { it.delete() }
     }
 }
 
