@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -68,7 +69,7 @@ fun LineSheet(line: Line, voices: List<Voice>, onListen: () -> Unit, onSave: (te
     val c = Pocket.colors
     Column {
         Column(Modifier.padding(horizontal = Pocket.margin)) {
-            QuietButton("Listen at ${Clock.short(line.startMs)}", onListen, Modifier.padding(start = 0.dp))
+            QuietButton("Listen at ${Clock.short(line.startMs)}", onListen, Modifier.offset(x = (-12).dp))
             LineField(text, { text = it }, label = "What was said", singleLine = false, options = KeyboardOptions(KeyboardCapitalization.Sentences))
         }
         SectionLabel("Who said this?")

@@ -72,7 +72,7 @@ fun SearchScreen(state: SearchState, actions: SearchActions, focus: Boolean = tr
         Hairline()
         val results = state.results
         when {
-            results == null -> Text("Find a word in titles, transcripts, notes, tasks and marked moments.", Modifier.padding(Pocket.margin), style = Type.body, color = c.quiet)
+            results == null -> Text("Find a word in your recordings: titles, transcripts, notes, tasks and marked moments.", Modifier.padding(Pocket.margin), style = Type.body, color = c.quiet)
             results.isEmpty() -> Text("Nothing found for “${state.query.trim()}”. Try a shorter word, or just its beginning.", Modifier.padding(Pocket.margin), style = Type.body, color = c.quiet)
             else -> LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
                 results.forEach { r ->

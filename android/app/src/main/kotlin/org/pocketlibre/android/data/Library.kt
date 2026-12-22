@@ -193,6 +193,7 @@ class Library(private val db: Db, val files: AudioStore, private val now: () -> 
     suspend fun addTask(text: String, recordingId: String?, segmentId: String? = null, timeMs: Long? = null): TaskRow = change {
         val row = TaskRow(newId(), recordingId, segmentId, timeMs, text.trim(), false, now(), now())
         dao.upsert(row)
+        reindexTasks(recordingId)
         pushTask(row)
         row
     }
@@ -207,12 +208,14 @@ class Library(private val db: Db, val files: AudioStore, private val now: () -> 
         val t = dao.task(id) ?: return@change
         if (text.isBlank() || text.trim() == t.text) return@change
         dao.upsert(t.copy(text = text.trim(), updatedAt = now()))
+        reindexTasks(t.recordingId)
         push(Entities.TASK, id, t.recordingId.orEmpty(), "text", text.trim())
     }
 
     suspend fun deleteTask(id: String): TaskRow? = change {
         val t = dao.task(id) ?: return@change null
         dao.deleteTask(id)
+        reindexTasks(t.recordingId)
         pushDelete(Entities.TASK, id, t.recordingId.orEmpty())
         t
     }
@@ -221,6 +224,7 @@ class Library(private val db: Db, val files: AudioStore, private val now: () -> 
     suspend fun restoreTask(task: TaskRow) = change {
         val row = if (syncing) task.copy(id = newId()) else task
         dao.upsert(row)
+        reindexTasks(row.recordingId)
         pushTask(row)
     }
 
@@ -397,10 +401,15 @@ class Library(private val db: Db, val files: AudioStore, private val now: () -> 
     private suspend fun reindexBookmarks(id: String) =
         reindex(id, "bookmark", dao.bookmarks(id).map { Triple(it.id, it.timeMs, it.label) })
 
+    /** Tasks that belong to no recording are only in the task list. */
+    private suspend fun reindexTasks(id: String?) {
+        if (!id.isNullOrEmpty()) reindex(id, "task", dao.tasksOf(id).map { Triple(it.id, it.timeMs ?: 0L, it.text) })
+    }
+
     suspend fun search(input: String): List<SearchResult> {
         val query = SearchQuery.toFts(input) ?: return emptyList()
         val recordings = dao.allRecordings().associateBy { it.id }
-        val rank = listOf("title", "note", "speaker", "bookmark", "segment")
+        val rank = listOf("title", "note", "task", "speaker", "bookmark", "segment")
         return searchDao.find(query).groupBy { it.recordingId }.mapNotNull { (id, hits) ->
             recordings[id]?.let { r -> SearchResult(r, hits.sortedWith(compareBy({ rank.indexOf(it.kind) }, { it.timeMs }))) }
         }.sortedByDescending { it.recording.startedAt }
@@ -558,7 +567,10 @@ class Library(private val db: Db, val files: AudioStore, private val now: () -> 
                 dao.deleteBookmark(c.entityId)
                 reindexBookmarks(c.recordingId)
             }
-            Entities.TASK -> dao.deleteTask(c.entityId)
+            Entities.TASK -> {
+                dao.deleteTask(c.entityId)
+                reindexTasks(c.recordingId)
+            }
             Entities.SUMMARY -> Unit
         }
     }
@@ -612,6 +624,7 @@ class Library(private val db: Db, val files: AudioStore, private val now: () -> 
                     "link" -> runCatching { JSON.decodeFromString(TaskLink.serializer(), value.orEmpty()) }.getOrNull()
                         ?.let { dao.upsert(t.copy(timeMs = it.timeMs, segmentId = it.segmentId)) }
                 }
+                reindexTasks(t.recordingId)
             }
         }
     }

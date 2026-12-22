@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -71,6 +72,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.pocketlibre.android.playback.PlaybackState
 import org.pocketlibre.android.ui.common.Deck
@@ -180,23 +182,26 @@ fun DetailScreen(state: DetailState, playback: State<PlaybackState>, peaks: Byte
     val position by remember(state.id) { derivedStateOf { if (playback.value.recordingId == state.id) playback.value.positionMs else parked } }
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
+    val pinned = with(LocalDensity.current) { TABS.roundToPx() }
+
     LaunchedEffect(openAt, state.paragraphs.isNotEmpty()) {
         if (openAt != null && state.paragraphs.isNotEmpty()) {
             val at = state.paragraphs.indexOfLast { it.startMs <= openAt }.coerceAtLeast(0)
-            transcript.scrollToItem(at + HEADERS, -160)
+            transcript.scrollToItem(at + HEADERS, -pinned * 2)
         }
     }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar(actions::back) {
+        val scrolled by remember(tab) { derivedStateOf { (if (tab == 0) notes else transcript).firstVisibleItemIndex > 0 } }
+        TopBar(actions::back, if (scrolled) state.title else null) {
             if (state.paragraphs.isNotEmpty()) ToolButton(Icons.Ask, "Ask about this recording", actions::ask)
             ToolButton(Icons.Share, "Export", actions::export)
             Menu(state, actions)
         }
         Box(Modifier.weight(1f)) {
             when (tab) {
-                0 -> Notes(state, notes, actions, { Header(state, tab, { tab = it }, actions) })
-                else -> Transcript(state, transcript, { position }, { mine && playback.value.playing }, actions, { Header(state, tab, { tab = it }, actions) })
+                0 -> Notes(state, notes, actions, { Header(state, actions) }, { Tabs(tab) { tab = it } })
+                else -> Transcript(state, transcript, { position }, { mine && playback.value.playing }, actions, { Header(state, actions) }, { Tabs(tab) { tab = it } })
             }
         }
         // The keyboard needs the room more than the player does.
@@ -214,13 +219,14 @@ fun DetailScreen(state: DetailState, playback: State<PlaybackState>, peaks: Byte
     }
 }
 
-/** Title, status and tabs: the first items of both lists. */
-private const val HEADERS = 1
+/** Title and status scroll away; the tabs below them stay at the top. Both lists start with these two. */
+private const val HEADERS = 2
+private val TABS = 57.dp
 
 @Composable
-private fun Header(state: DetailState, tab: Int, onTab: (Int) -> Unit, actions: DetailActions) {
+private fun Header(state: DetailState, actions: DetailActions) {
     val c = Pocket.colors
-    Column {
+    Column(Modifier.padding(bottom = 12.dp)) {
         TitleField(state.title, actions::rename)
         Row(Modifier.padding(horizontal = Pocket.margin).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             if (state.local) {
@@ -236,12 +242,17 @@ private fun Header(state: DetailState, tab: Int, onTab: (Int) -> Unit, actions: 
             )
         }
         state.work?.let { WorkLine(it, actions) }
-        Row(Modifier.padding(start = 8.dp, top = 12.dp)) {
+    }
+}
+
+@Composable
+private fun Tabs(tab: Int, onTab: (Int) -> Unit) {
+    Column(Modifier.height(TABS).background(Pocket.colors.paper)) {
+        Row(Modifier.padding(start = 8.dp)) {
             Tab("Notes", tab == 0) { onTab(0) }
             Tab("Transcript", tab == 1) { onTab(1) }
         }
         Hairline()
-        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -321,11 +332,12 @@ private fun Menu(state: DetailState, actions: DetailActions) {
 // ---- Notes ----
 
 @Composable
-private fun Notes(state: DetailState, list: LazyListState, actions: DetailActions, header: @Composable () -> Unit) {
+private fun Notes(state: DetailState, list: LazyListState, actions: DetailActions, header: @Composable () -> Unit, tabs: @Composable () -> Unit) {
     val c = Pocket.colors
     var editing by remember { mutableStateOf<TaskItem?>(null) }
     LazyColumn(Modifier.fillMaxSize().imePadding(), list, PaddingValues(bottom = 32.dp)) {
         item("header") { header() }
+        stickyHeader("tabs") { tabs() }
         item("note") { NoteField(state.id, state.note, actions::setNote) }
         item("tasks title") { Label("Tasks") }
         itemsIndexed(state.tasks, { _, t -> t.id }) { _, t -> TaskRow(t, actions, { editing = t }, Modifier.animateItem()) }
@@ -334,7 +346,11 @@ private fun Notes(state: DetailState, list: LazyListState, actions: DetailAction
             item("marks title") { Label("Marked moments") }
             itemsIndexed(state.marks, { _, m -> m.id }) { _, m ->
                 Row(Modifier.animateItem().fillMaxWidth().heightIn(min = 48.dp).padding(start = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    QuietButton(Clock.short(m.timeMs), { actions.seek(m.timeMs, true) })
+                    Box(
+                        Modifier.clip(CircleShape).clickable(onClickLabel = "Listen", role = Role.Button) { actions.seek(m.timeMs, true) }
+                            .heightIn(min = 48.dp).widthIn(min = 68.dp).padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) { Text(Clock.short(m.timeMs), style = Type.label, color = c.action) }
                     Text(
                         m.label.ifEmpty { "Add a word or two" }, Modifier.weight(1f).clickable(onClickLabel = "Edit") { actions.editMark(m) }.padding(vertical = 12.dp),
                         style = Type.body, color = if (m.label.isEmpty()) c.quiet else c.ink,
@@ -426,7 +442,7 @@ private fun SummaryBlock(state: DetailState, actions: DetailActions) {
 // ---- Transcript ----
 
 @Composable
-private fun Transcript(state: DetailState, list: LazyListState, position: () -> Long, playing: () -> Boolean, actions: DetailActions, header: @Composable () -> Unit) {
+private fun Transcript(state: DetailState, list: LazyListState, position: () -> Long, playing: () -> Boolean, actions: DetailActions, header: @Composable () -> Unit, tabs: @Composable () -> Unit) {
     val c = Pocket.colors
     val scope = rememberCoroutineScope()
     val paragraphs by rememberUpdatedState(state.paragraphs)
@@ -435,10 +451,13 @@ private fun Transcript(state: DetailState, list: LazyListState, position: () -> 
     // Reading somewhere else takes the page out of the player's hands.
     LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) following = false } }
     val calm = Pocket.still
+    val pinned = with(LocalDensity.current) { TABS.roundToPx() }
     suspend fun show(index: Int) {
+        // Before the first layout nothing counts as visible, and the page would jump for no reason.
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
         val visible = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index + HEADERS }
         val height = list.layoutInfo.viewportEndOffset
-        if (visible != null && visible.offset >= 0 && visible.offset + visible.size <= height * 0.85f) return
+        if (visible != null && visible.offset >= pinned && visible.offset + visible.size <= height * 0.85f) return
         if (calm) list.scrollToItem(index + HEADERS, -height / 4) else list.animateScrollToItem(index + HEADERS, -height / 4)
     }
     LaunchedEffect(current, following) { if (following && playing() && current >= 0) show(current) }
@@ -446,6 +465,7 @@ private fun Transcript(state: DetailState, list: LazyListState, position: () -> 
     Box {
         LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 40.dp)) {
             item("header") { header() }
+            stickyHeader("tabs") { tabs() }
             if (state.paragraphs.isEmpty()) item("empty") { NoTranscript(state, actions) }
             itemsIndexed(state.paragraphs, { _, p -> p.key }, { _, _ -> "p" }) { i, p ->
                 val now by remember(p) { derivedStateOf { if (current != i || !(playing() || position() > 0)) null else p.lines.lastOrNull { it.startMs <= position() + 60 }?.id } }

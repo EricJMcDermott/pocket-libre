@@ -126,7 +126,7 @@ fun ModelSheet(state: SettingsView, onChoose: (ModelChoice) -> Unit, onImport: (
     val m = state.settings.model
     Column {
         ChoiceRow(ModelChoice.ACCURATE.title(), m == ModelChoice.ACCURATE, { onChoose(ModelChoice.ACCURATE) }, if (state.smallPhone) "This phone has too little memory for it, so Faster is used" else "Fewer mistakes, especially in German and Italian")
-        ChoiceRow(ModelChoice.FAST.title(), m == ModelChoice.FAST, { onChoose(ModelChoice.FAST) }, "About three times as fast, with more mistakes")
+        ChoiceRow(ModelChoice.FAST.title(), m == ModelChoice.FAST, { onChoose(ModelChoice.FAST) }, "Finishes sooner, with more mistakes")
         if (state.hasOwnModel) ChoiceRow(ModelChoice.OWN.title(), m == ModelChoice.OWN, { onChoose(ModelChoice.OWN) }, "From a file you added")
         LinkRow(if (state.hasOwnModel) "Replace your own model" else "Add your own model", onImport, detail = if (state.importingModel) "Copying…" else "For experts: a Whisper model in ggml format", chevron = false, color = c.action)
     }

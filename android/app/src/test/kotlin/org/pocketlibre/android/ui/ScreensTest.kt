@@ -182,7 +182,7 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
     }
 
     @Test fun settings() = shot("60-settings") {
-        SettingsScreen(SettingsView(Settings(hasAiKey = true, language = "de"), "PKT01_1234", "Marta's MacBook", used = "42 recordings, 1.2 GB of audio on this phone.", version = "1.0.0"), object : SettingsActions {})
+        SettingsScreen(SettingsView(Settings(hasAiKey = true, language = "de"), "PKT01_1234", "Marta's MacBook", used = "42 recordings, 1.2 GB of audio on this phone.", version = org.pocketlibre.android.BuildConfig.VERSION_NAME), object : SettingsActions {})
     }
     @Test fun quality() = sheet("61-quality", "Quality") { ModelSheet(SettingsView(), {}, {}) }
     @Test fun claude() = shot("62-claude") { ClaudeScreen(SettingsView(), object : SettingsActions {}) }
