@@ -253,7 +253,7 @@ def test_credentials_are_not_stored_readably(hub, tmp_path):
 
 
 def test_relaunch_keeps_certificate_and_phone(tmp_path):
-    h = Hub(tmp_path, 0, 0)
+    h = Hub(tmp_path, 0, 0, "Test Mac")
     credential, fingerprint = pair(h), h.fingerprint
     h.close()
     h = Hub(tmp_path, 0, 0)
@@ -275,7 +275,7 @@ def test_audio_resumes_and_is_checked(hub):
     wrong = f"/v1/audio/r2?size=3&sha256={'0' * 64}&offset=0"
     assert phone(hub, "PUT", wrong, b"abc", credential)[0] == 422
     assert not list(hub.store.audio_dir.glob("r2*"))
-    assert phone(hub, "PUT", "/v1/audio/..%2Fx?size=3&sha256=" + "0" * 64, b"abc", credential)[0] == 400
+    assert phone(hub, "PUT", "/v1/audio/%2E%2E?size=3&sha256=" + "0" * 64, b"abc", credential)[0] == 400
 
 
 def test_the_page_needs_the_one_time_link(hub):

@@ -169,7 +169,7 @@ class HubClient private constructor(
     private suspend fun enrollStatus(id: String, proof: String): EnrollStatus =
         json(request("v1/enroll/$id") { header("X-Proof", proof) }, EnrollStatus.serializer())
 
-    private fun request(path: String, build: Request.Builder.() -> Unit = {}): (String) -> Request = { host ->
+    private fun request(path: String, setup: Request.Builder.() -> Unit = {}): (String) -> Request = { host ->
         val question = path.indexOf('?')
         val url = HttpUrl.Builder().scheme("https").host(host.trim('[', ']')).port(port)
             .addPathSegments(if (question < 0) path else path.substring(0, question))
@@ -177,7 +177,7 @@ class HubClient private constructor(
             .build()
         Request.Builder().url(url).apply {
             if (credential != null) header("Authorization", "Bearer $credential")
-            build()
+            setup()
         }.build()
     }
 

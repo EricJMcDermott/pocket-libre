@@ -114,8 +114,13 @@ class Handler(BaseHTTPRequestHandler):
         return value
 
     def reply(self, data: bytes, kind: str, status: int = 200, headers: dict | None = None) -> None:
-        if getattr(self, "unread", 0):
-            self.close_connection = True  # the rest of the request was never read
+        left = getattr(self, "unread", 0)
+        if left:
+            # Closing on unread data resets the connection, and the answer is lost with it.
+            if 0 < left <= MAX_CHUNK:
+                self.rfile.read(left)
+            self.unread = 0
+            self.close_connection = True
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
@@ -167,8 +172,8 @@ class PhoneHandler(Handler):
                 raise Failure(400)
             return self.json({"results": hub.store.apply(ops, device), "cursor": hub.store.cursor})
         if path == "/v1/changes" and method == "GET":
-            answer = hub.store.changes(number(query, "since"), min(number(query, "wait"), 30))
-            if device not in {d["id"] for d in hub.store.devices()}:
+            answer = hub.store.changes(number(query, "since"), min(number(query, "wait"), 30), device=device)
+            if not hub.store.is_paired(device):
                 raise Failure(401)  # unpaired while it was waiting
             return self.json(answer)
         if path == "/v1/unpair" and method == "POST":

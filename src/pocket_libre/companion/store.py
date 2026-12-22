@@ -211,10 +211,10 @@ class Store:
                 self.db.execute(f"DELETE FROM {table} WHERE entityId=?", (one,))  # noqa: S608
         return self._log("delete", entity, entity_id, "", {"kind": "delete", "entity": entity, "entityId": entity_id, "recordingId": recording, "device": device})
 
-    def changes(self, since: int, wait: float = 0, limit: int = 500) -> dict:
+    def changes(self, since: int, wait: float = 0, limit: int = 500, device: str | None = None) -> dict:
         deadline = time.monotonic() + wait
         with self.changed:
-            while not self.closing and self.cursor <= since:
+            while not self.closing and self.cursor <= since and (device is None or self.is_paired(device)):
                 left = deadline - time.monotonic()
                 if left <= 0:
                     break
@@ -354,6 +354,10 @@ class Store:
                     self.db.execute("UPDATE devices SET seen=? WHERE id=?", (int(time.time()), row["id"]))
                     return row["id"]
         return None
+
+    def is_paired(self, device_id: str) -> bool:
+        with self.lock:
+            return self.db.execute("SELECT 1 FROM devices WHERE id=?", (device_id,)).fetchone() is not None
 
     def devices(self) -> list[dict]:
         with self.lock:

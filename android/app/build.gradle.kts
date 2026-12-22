@@ -180,6 +180,7 @@ android {
                 it.systemProperty("native.host.dir", layout.buildDirectory.dir("host-native").get().asFile.path)
                 it.systemProperty("models.dir", thirdParty.resolve("assets/models").path)
                 it.systemProperty("java.library.path", layout.buildDirectory.dir("host-native").get().asFile.path)
+                it.systemProperty("companion.src", rootDir.parentFile.resolve("src").path)
                 it.systemProperty("fixtures.dir", rootDir.resolve("fixtures").path)
                 providers.gradleProperty("nativeTests").orNull?.let { v -> it.systemProperty("native.tests", v) }
             }

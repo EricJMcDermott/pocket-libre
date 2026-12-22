@@ -1,6 +1,7 @@
 package org.pocketlibre.android
 
 import android.content.Context
+import android.content.ContextWrapper
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
@@ -35,14 +36,16 @@ class PlainVault : Vault {
 }
 
 /** The app's data layer on a temporary database. */
-class Bench {
+class Bench(settings: String = "settings") {
     val context: Context = ApplicationProvider.getApplicationContext()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val db = Room.inMemoryDatabaseBuilder(context, Db::class.java).build()
     val files = AudioStore(context)
     val library = Library(db, files)
     val vault = PlainVault()
-    val prefs = Prefs(context, vault)
+    val prefs = Prefs(object : ContextWrapper(context) {
+        override fun getSharedPreferences(name: String, mode: Int) = super.getSharedPreferences(settings, mode)
+    }, vault)
     val importer = importer()
     val dao get() = library.dao
 
