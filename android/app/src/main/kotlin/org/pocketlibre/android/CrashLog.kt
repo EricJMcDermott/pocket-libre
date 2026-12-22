@@ -5,6 +5,7 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -103,6 +104,7 @@ object CrashLog {
         }.onFailure { Log.w("PocketLibre", "no exit reasons", it) }
     }
 
+    @RequiresApi(Build.VERSION_CODES.R)
     internal fun reason(e: ApplicationExitInfo): String? = when (e.reason) {
         ApplicationExitInfo.REASON_CRASH -> "The app stopped"
         ApplicationExitInfo.REASON_CRASH_NATIVE -> "The app stopped in native code (signal ${e.status})"
@@ -113,6 +115,7 @@ object CrashLog {
         else -> null
     }
 
+    @RequiresApi(Build.VERSION_CODES.R)
     private fun mainThread(e: ApplicationExitInfo): String {
         if (e.reason != ApplicationExitInfo.REASON_ANR) return ""
         return runCatching { e.traceInputStream?.bufferedReader()?.useLines { lines -> lines.dropWhile { !it.startsWith("\"main\"") }.takeWhile { it.isNotBlank() }.take(80).joinToString("\n") } }.getOrNull().orEmpty()
