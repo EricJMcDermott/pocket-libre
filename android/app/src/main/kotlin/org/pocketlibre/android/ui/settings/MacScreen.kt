@@ -73,9 +73,10 @@ interface MacActions {
     fun unpair() {}
     fun conflicts() {}
     fun dismiss() {}
+    fun sendCommand() {}
 }
 
-const val INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/main/desktop/install.sh | bash"
+const val INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/cursor/android-companion-app-c675/desktop/install.sh | bash"
 
 @Composable
 fun MacScreen(state: MacView, actions: MacActions, camera: @Composable (Modifier, (String) -> Unit) -> Unit) {
@@ -123,8 +124,8 @@ private fun Intro(state: MacView, actions: MacActions) {
     )
     Problem(state, actions)
     SectionLabel("On your Mac")
-    Text("If Pocket Libre isn't there yet, open Terminal and paste this line:", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
-    SelectionContainer { Text(INSTALL_COMMAND, Modifier.padding(horizontal = Pocket.margin, vertical = 10.dp), style = Type.meta.copy(fontFamily = FontFamily.Monospace), color = c.ink) }
+    Text("Pocket Libre is installed with one line. Send it to yourself, then paste it into Terminal on the Mac.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
+    LinkRow("Send the line to my Mac", actions::sendCommand)
     Text("It opens in your browser. Click “Connect a phone” there and a code appears.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
     SectionLabel("On this phone")
     ButtonColumn(Modifier.padding(top = 4.dp)) {

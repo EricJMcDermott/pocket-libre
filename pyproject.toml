@@ -56,6 +56,7 @@ dev = [
 
 [project.scripts]
 pocket-libre = "pocket_libre.cli:cli"
+pocket-libre-companion = "pocket_libre.companion.__main__:main"
 
 [project.urls]
 Homepage = "https://github.com/shahcolate/pocket-libre"
@@ -67,6 +68,7 @@ Protocol = "https://github.com/shahcolate/pocket-libre/blob/main/PROTOCOL.md"
 [tool.ruff]
 target-version = "py310"
 line-length = 100
+extend-exclude = ["src/pocket_libre/companion/qrcodegen.py"]  # vendored
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]
@@ -85,4 +87,4 @@ where = ["src"]
 # The web UI is a static asset, not a module, so it needs to be declared
 # explicitly or the wheel ships without it and `pocket-libre web` 500s.
 [tool.setuptools.package-data]
-pocket_libre = ["web/static/*"]
+pocket_libre = ["web/static/*", "companion/static/*"]

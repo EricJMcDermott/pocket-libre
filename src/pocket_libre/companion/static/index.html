@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="color-scheme" content="light dark">
+<title>Pocket Libre</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<aside>
+  <header><h1>Recordings</h1><button id="phone" class="phone"></button></header>
+  <input id="search" type="search" placeholder="Search" aria-label="Search" autocomplete="off">
+  <nav id="list" aria-label="Recordings"></nav>
+  <footer><button id="tasks" class="quiet">Tasks</button><button id="quit" class="quiet">Quit</button></footer>
+</aside>
+<main id="main" tabindex="-1"></main>
+<dialog id="dialog"></dialog>
+<div id="toast" role="status"></div>
+</body>
+</html>

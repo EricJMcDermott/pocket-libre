@@ -101,6 +101,7 @@ import org.pocketlibre.android.ui.search.SearchScreen
 import org.pocketlibre.android.ui.settings.ClaudeScreen
 import org.pocketlibre.android.ui.settings.LanguageChoice
 import org.pocketlibre.android.ui.settings.LicencesScreen
+import org.pocketlibre.android.ui.settings.INSTALL_COMMAND
 import org.pocketlibre.android.ui.settings.MacActions
 import org.pocketlibre.android.ui.settings.MacModel
 import org.pocketlibre.android.ui.settings.MacScreen
@@ -505,6 +506,10 @@ private fun MacRoute(graph: Graph, nav: NavHostController) {
         override fun unpair() = m.unpair()
         override fun conflicts() { settling = true }
         override fun dismiss() = m.dismiss()
+        override fun sendCommand() {
+            val text = "Pocket Libre for the Mac. Open Terminal, paste this line and press Return:\n\n$INSTALL_COMMAND"
+            runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)) }
+        }
     }) { modifier, onCode -> QrCamera(modifier, onCode) }
     if (settling) Sheet({ settling = false }, "Which version do you want?") { ConflictSheet(conflicts, state.name, m::resolve) }
 }
