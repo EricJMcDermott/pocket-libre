@@ -81,10 +81,12 @@ The licence texts are in the app under **Settings, Open-source licences**.
 
 ## A note on speed
 
-`q5_0` is the published file of this model at this size. whisper.cpp has faster
-ARM code for some other formats, `q5_K` among them. In a comparison on a server
-(see [TESTING.md](TESTING.md)) `q5_K` was about four times as fast at the same
-size with the same accuracy. Nobody publishes that file, so it would have to be
-made with whisper.cpp's `quantize` from the full model and hosted. Whether the
-gain is as large on a phone hasn't been measured. A file made that way can be
-tried in the app today, under **Speech model, Add your own model**.
+`q5_0` is the smallest published file of this model.
+whisper.cpp has faster code for some other formats. On a server (see
+[TESTING.md](TESTING.md)), the published `q8_0` file (874 MB, 300 MB more) and a
+self-made `q5_K` file (same size as now) were about four times as fast. Whether
+a phone gains as much hasn't been measured. To find out, download
+`ggml-large-v3-turbo-q8_0.bin` from the address in `deps.properties` and add it
+under **Settings, Speech model, Add your own model**. If it turns out better,
+changing the bundled file takes an edit to `deps.properties` and to
+`WhisperEngine.MODEL`.
