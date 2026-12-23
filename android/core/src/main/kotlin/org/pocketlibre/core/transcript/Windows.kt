@@ -67,15 +67,22 @@ object WindowPlanner {
 
 /** Joins two transcripts of overlapping audio without repeating or losing the words at the seam. */
 object BoundaryMerger {
-    private const val SAME_MOMENT_MS = 2_000L
+    /** How differently two windows time the same word, usually. */
+    private const val SAME_MOMENT_MS = 800L
+    private const val NEVER_FURTHER_MS = 2_000L
+
+    /** The cut goes through a word now and then, and what is left of it is heard as another one. */
+    private const val TORN_WORDS = 1
 
     private fun norm(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
 
     /**
      * Returns [previous] and [next] with the shared words kept once.
      *
-     * The longest run of words that ends the first and starts the second wins;
-     * without one, both are cut at the middle of the overlap.
+     * They are shared only where they end the first and start the second, at the
+     * same moment: the same words anywhere else, or at another time, were said
+     * again. The longest such run wins; without one, both are cut at the middle
+     * of the overlap.
      */
     fun merge(previous: List<Segment>, next: List<Segment>, overlapStart: Long, overlapEnd: Long): Pair<List<Segment>, List<Segment>> {
         if (previous.isEmpty() || next.isEmpty() || overlapEnd <= overlapStart) return previous to next
@@ -83,26 +90,34 @@ object BoundaryMerger {
         val right = next.flatMap { it.words }.filter { it.startMs < overlapEnd + 500 }
         val middle = (overlapStart + overlapEnd) / 2
         var best = Triple(0, -1, -1) // length, index in left, index in right
-        for (i in left.indices) for (j in right.indices) {
-            // The same words much earlier or later are the same words said again.
-            if (kotlin.math.abs(left[i].startMs - right[j].startMs) > SAME_MOMENT_MS) continue
+        var apart = Long.MAX_VALUE
+        for (i in left.indices) for (j in 0..minOf(TORN_WORDS, right.lastIndex)) {
             var n = 0
             while (i + n < left.size && j + n < right.size &&
                 norm(left[i + n].text).let { it.isNotEmpty() && it == norm(right[j + n].text) }
             ) n++
-            if (n > best.first) best = Triple(n, i, j)
+            if (n == 0 || i + n < left.size - TORN_WORDS) continue
+            val difference = kotlin.math.abs(left[i].startMs - right[j].startMs)
+            // Nobody says a phrase again before it is over, so a long one may be further off and still be the same.
+            val length = maxOf(left[i + n - 1].endMs - left[i].startMs, right[j + n - 1].endMs - right[j].startMs)
+            if (difference > SAME_MOMENT_MS && (difference >= length || difference > NEVER_FURTHER_MS)) continue
+            if (n > best.first || n == best.first && difference < apart) {
+                best = Triple(n, i, j)
+                apart = difference
+            }
         }
-        val leftEnd: Long
+        val kept: List<Segment>
         val rightStart: Long
         if (best.first >= 2 || (best.first == 1 && norm(left[best.second].text).length >= 5)) {
-            leftEnd = left[best.second + best.first - 1].startMs
+            val leftEnd = left[best.second + best.first - 1].startMs
+            kept = cut(previous) { it.startMs <= leftEnd }
             val after = right.getOrNull(best.third + best.first)
             rightStart = after?.startMs ?: Long.MAX_VALUE
         } else {
-            leftEnd = middle
-            rightStart = middle + 1
+            kept = cut(previous) { it.startMs <= middle }
+            // Where the first has already finished before the middle, the second may start sooner.
+            rightStart = minOf(middle + 1, kept.lastOrNull()?.let { it.words.lastOrNull()?.endMs ?: it.endMs } ?: 0)
         }
-        val kept = cut(previous) { it.startMs <= leftEnd }
         // Each window times the words at its edge a little differently, and what comes later must not start earlier.
         val floor = kept.lastOrNull()?.let { it.words.lastOrNull()?.startMs ?: it.startMs } ?: 0
         return kept to cut(next) { it.startMs >= rightStart }.map { it.notBefore(floor) }

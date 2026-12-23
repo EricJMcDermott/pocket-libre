@@ -67,6 +67,31 @@ class TranscriptTest {
         assertEquals("right after lunch we said right after lunch", (a + b).joinToString(" ") { it.text }.replace(" so", ""))
     }
 
+    private fun said(at: Long, text: String, wordMs: Long = 300) = Segment(at, at + text.split(' ').size * wordMs, text, text.split(' ').mapIndexed { i, w -> Word(at + i * wordMs, at + (i + 1) * wordMs, " $w") })
+    private fun joined(left: List<Segment>, right: List<Segment>) = BoundaryMerger.merge(left, right, 22_000, 25_000).let { (a, b) -> (a + b).joinToString(" ") { it.text } }
+
+    @Test fun `a sentence said twice within the overlap stays there twice`() {
+        // Said at 21.9 and again 1.5 seconds later. However much of it the two windows caught, both stay.
+        val first = said(21_900, "that is not true")
+        val again = said(23_400, "that is not true")
+        val next = said(25_300, "let me explain")
+        val whole = "that is not true that is not true let me explain"
+        assertEquals("both windows heard both", whole, joined(listOf(first, again), listOf(first, again, next)))
+        assertEquals("the second window starts with the second one", whole, joined(listOf(first, again), listOf(again, next)))
+        assertEquals("the first window ends with the first one", whole, joined(listOf(first), listOf(first, again, next)))
+        assertEquals("each heard its own", whole, joined(listOf(first), listOf(again, next)))
+        assertEquals("a little apart", whole, joined(listOf(first, again), listOf(said(24_000, "that is not true"), next)))
+    }
+
+    @Test fun `a word torn by the cut doesn't hide the seam`() {
+        assertEquals("we meet on Monday at nine in the office", joined(listOf(said(22_500, "we meet on Monday at ni")), listOf(said(22_300, "me we meet on Monday at nine in the office"))))
+    }
+
+    @Test fun `words shared somewhere in the middle are no seam`() {
+        val all = joined(listOf(said(22_100, "it is red and small and old")), listOf(said(22_100, "but it is blue now and then")))
+        assertEquals("cut in the middle", "it is red and small and then", all)
+    }
+
     @Test fun `made-up text goes, real thanks stay`() {
         fun s(t: String, no: Float = 0f, c: Float = 0.9f) = Segment(0, 1000, t, noSpeech = no, confidence = c)
         val kept = HallucinationFilter.clean(listOf(
