@@ -31,6 +31,8 @@ class WifiSessionTest {
     private var limit = 2
     private var resets = 0
     private var truncate = false
+    private var unmarked = false
+    private val notes = java.util.concurrent.CopyOnWriteArrayList<String>()
     private var sluggish = 0
     private var stall = false
     private var trickle = false
@@ -60,7 +62,7 @@ class WifiSessionTest {
         if (stall) { s.getOutputStream().apply { write(data, 0, 1_000); flush() }; Thread.sleep(20_000); return@thread }
         if (trickle) { runCatching { s.getOutputStream().apply { while (true) { write(data, 0, 10); flush(); Thread.sleep(20) } } }; return@thread }
         s.getOutputStream().apply {
-            if (truncate) write(data, 0, data.size / 2) else { write(data); write(Pocket.END_MARKER) }
+            if (truncate) write(data, 0, data.size / 2) else { write(data); if (!unmarked) write(Pocket.END_MARKER) }
             flush()
         }
         s.close()
@@ -79,7 +81,7 @@ class WifiSessionTest {
 
     private fun run(files: Int, perSession: Int = limit): List<ByteArray> = runBlocking {
         val client = PocketClient(recorder, this@WifiSessionTest.scope, fast)
-        val session = WifiSession(client, host, perSession, InetSocketAddress(server.inetAddress, server.localPort), timing)
+        val session = WifiSession(client, host, perSession, InetSocketAddress(server.inetAddress, server.localPort), timing, onNote = { notes += it })
         try {
             session.use(this@WifiSessionTest.scope) { s ->
                 names.take(files).map { n ->
@@ -109,6 +111,15 @@ class WifiSessionTest {
         assertTrue(runCatching { run(1) }.exceptionOrNull() is ConnectionDroppedException)
         assertFalse(up)
     }
+
+    @Test fun `a whole file without its end marker is kept, and noted`() {
+        unmarked = true
+        assertArrayEquals(a, run(1)[0])
+        assertEquals(listOf("No end marker after a Wi-Fi transfer of ${a.size} bytes"), notes)
+        assertEquals("the hotspot isn't restarted for it", 1, starts)
+    }
+
+    @Test fun `with the marker there is nothing to note`() { run(1); assertTrue(notes.isEmpty()) }
 
     @Test fun `a short file fails`() { truncate = true; assertTrue(runCatching { run(1) }.exceptionOrNull() is WifiTransferException) }
 

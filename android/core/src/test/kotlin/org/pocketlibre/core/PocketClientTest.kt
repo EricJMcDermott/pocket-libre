@@ -97,6 +97,36 @@ class PocketClientTest {
         assertEquals(audio.size.toLong(), f.written)
     }
 
+    @Test fun `a download from 1_8_9 is byte exact although it repeats packets`() {
+        // The recorder counts the repeats in the size it announces.
+        val r = recorder().apply { duplicateTails = true }
+        val (s, d) = download(r)
+        assertArrayEquals(audio, d)
+        assertTrue(s.verified)
+        assertEquals(3L * (4096 % 244), s.duplicates)
+        assertEquals(audio.size + s.duplicates, s.announced)
+        assertEquals(audio.size.toLong(), s.written)
+    }
+
+    @Test fun `silence survives the repeats too`() {
+        val silence = ByteArray(4096 * 4)
+        val (s, d) = download(recorder(silence).apply { duplicateTails = true })
+        assertArrayEquals(silence, d)
+        assertTrue(s.verified)
+    }
+
+    @Test fun `a phone that can't keep up loses the connection, not a piece of the recording`() = runBlocking {
+        val big = Random(8).nextBytes(400_000)
+        val r = FakeRecorder(mapOf(("20261203" to "20261203091500") to (4 to big)), capacity = 64)
+        val out = ByteArrayOutputStream()
+        val c = PocketClient(r, scope, fast)
+        val e = runCatching { c.download(remote, { Thread.sleep(2); out.write(it) }) }.exceptionOrNull()
+        assertTrue("$e", e is PocketException)
+        assertFalse(c.connected)
+        assertTrue("kept what came before", out.size() > 0)
+        assertArrayEquals("without a gap", big.copyOf(out.size()), out.toByteArray())
+    }
+
     @Test fun `a stall is not a verified file`() {
         val (s, _) = download(recorder().apply { dropAudioAfter = 5000 })
         assertFalse(s.verified)

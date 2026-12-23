@@ -64,6 +64,8 @@ class WifiSession(
     private val address: InetSocketAddress = InetSocketAddress(Pocket.TRANSFER_HOST, Pocket.TRANSFER_PORT),
     private val timing: WifiTiming = WifiTiming(),
     private val onStage: (String) -> Unit = {},
+    /** Oddities that did no harm, for the log. */
+    private val onNote: (String) -> Unit = {},
 ) {
     private var sockets: SocketFactory? = null
     private var credentials: Pair<String, String>? = null
@@ -193,7 +195,9 @@ class WifiSession(
                 ?: throw WifiTransferException("The recorder did not answer the file request.")
             delay(timing.switchDelay)
             val switched = client.send("U&WIFI")
-            interruptible(socket) { receiveFile(socket, size, out, timing, onProgress) }
+            val marked = interruptible(socket) { receiveFile(socket, size, out, timing, onProgress) }
+            // The announced size arrived in full, which is what counts.
+            if (!marked) onNote("No end marker after a Wi-Fi transfer of $size bytes")
             client.log.await("OFF", switched, timing.off)
             return size
         } catch (e: Throwable) {

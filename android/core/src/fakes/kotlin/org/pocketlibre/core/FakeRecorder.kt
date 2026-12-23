@@ -1,7 +1,7 @@
 package org.pocketlibre.core
 
-import kotlinx.coroutines.channels.Channel
 import org.pocketlibre.core.protocol.LinkEvent
+import org.pocketlibre.core.protocol.LinkEvents
 import org.pocketlibre.core.protocol.Pocket
 import org.pocketlibre.core.protocol.PocketLink
 
@@ -12,9 +12,11 @@ class FakeRecorder(
     val firmware: String = "1.8.9",
     val wifiFirmware: String = "V9",
     override val maxPayload: Int = 244,
+    capacity: Int = 1_000_000,
 ) : PocketLink {
-    override val events = Channel<LinkEvent>(Channel.UNLIMITED)
-    override var connected = true
+    private val queue = LinkEvents(capacity) { connected = false }
+    override val events get() = queue.incoming
+    @Volatile override var connected = true
     val commands = mutableListOf<String>()
     val files = files.toMutableMap()
 
@@ -28,7 +30,7 @@ class FakeRecorder(
     var mutesEmptyDates = false
     var audioOn = false
 
-    /** Firmware 1.8.9 sends the short last packet of each block twice. */
+    /** Firmware 1.8.9 sends the short last packet of each block twice, and counts both in the size it announces. */
     var duplicateTails = false
     var dropAudioAfter = Int.MAX_VALUE
     var disconnectAfter = Int.MAX_VALUE
@@ -38,7 +40,7 @@ class FakeRecorder(
     var onWifi: (String) -> Unit = {}
     var pendingFile: ByteArray? = null
 
-    fun reply(text: String) { events.trySend(LinkEvent.Reply("MCU&$text".toByteArray())) }
+    fun reply(text: String) { queue.offer(LinkEvent.Reply("MCU&$text".toByteArray())) }
 
     override suspend fun write(payload: ByteArray) {
         val c = String(payload).removePrefix("APP&").also(commands::add)
@@ -48,7 +50,7 @@ class FakeRecorder(
                 val key = c.removePrefix("SK&")
                 if (boundKey == null) boundKey = key
                 if (key == boundKey) {
-                    if (joinNotifications) events.trySend(LinkEvent.Reply("MCU&SK&OK&0MCU&BLE&30".toByteArray())) else reply("SK&OK&0")
+                    if (joinNotifications) queue.offer(LinkEvent.Reply("MCU&SK&OK&0MCU&BLE&30".toByteArray())) else reply("SK&OK&0")
                 } else reply("SK&ERR")
             }
             c == "BAT" -> reply("BAT&78")
@@ -77,7 +79,7 @@ class FakeRecorder(
             c.startsWith("U&") -> {
                 val (date, name) = c.removePrefix("U&").split("&")
                 val data = files.getValue(date to name).second
-                reply("U&${data.size}")
+                reply("U&${data.size + if (duplicateTails) data.size / Pocket.BLE_BLOCK_SIZE * (Pocket.BLE_BLOCK_SIZE % maxPayload) else 0}")
                 pendingFile = data
                 if (audioOn && onWifiIdle) stream(data)
             }
@@ -93,13 +95,13 @@ class FakeRecorder(
             packets.forEachIndexed { i, p ->
                 if (sent >= disconnectAfter) {
                     connected = false
-                    events.trySend(LinkEvent.Disconnected("gone"))
+                    queue.offer(LinkEvent.Disconnected("gone"))
                     return
                 }
-                if (sent < dropAudioAfter) events.trySend(LinkEvent.Audio(p))
+                if (sent < dropAudioAfter) queue.offer(LinkEvent.Audio(p))
                 sent += p.size
                 if (duplicateTails && i == packets.lastIndex && p.size < maxPayload && block.size == Pocket.BLE_BLOCK_SIZE) {
-                    events.trySend(LinkEvent.Audio(p))
+                    queue.offer(LinkEvent.Audio(p))
                 }
             }
         }
@@ -108,5 +110,5 @@ class FakeRecorder(
 
     override suspend fun subscribeAudio() { audioOn = true }
     override suspend fun unsubscribeAudio() { audioOn = false }
-    override suspend fun close() { connected = false; events.close() }
+    override suspend fun close() { connected = false; queue.close() }
 }

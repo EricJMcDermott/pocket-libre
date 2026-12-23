@@ -3,6 +3,7 @@ package org.pocketlibre.core.protocol
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +34,35 @@ interface PocketLink {
     suspend fun subscribeAudio()
     suspend fun unsubscribeAudio()
     suspend fun close()
+}
+
+/**
+ * What a link has received and nobody has taken yet, up to [capacity] events.
+ *
+ * The recorder can't be told to wait, so when storage falls that far behind,
+ * the only choices are using up the phone's memory or losing audio. Losing some
+ * silently would damage a recording, so the whole connection counts as lost:
+ * what arrived before is still delivered, then the end, and [onFull] hangs up.
+ */
+class LinkEvents(capacity: Int = CAPACITY, private val onFull: () -> Unit) {
+    private val queue = Channel<LinkEvent>(capacity)
+    val incoming: ReceiveChannel<LinkEvent> get() = queue
+
+    fun offer(event: LinkEvent) {
+        val result = queue.trySend(event)
+        if (result.isFailure && !result.isClosed) {
+            // A closed queue ends like a lost connection.
+            queue.close()
+            onFull()
+        }
+    }
+
+    fun close() { queue.close() }
+
+    companion object {
+        /** Over half a minute of transfer, in at most 4 MB. */
+        const val CAPACITY = 8_192
+    }
 }
 
 enum class LoginResult { ACCEPTED, REFUSED, NO_ANSWER }

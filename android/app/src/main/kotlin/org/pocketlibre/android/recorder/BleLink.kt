@@ -12,12 +12,12 @@ import android.content.Context
 import android.os.Build
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.pocketlibre.core.protocol.LinkEvent
+import org.pocketlibre.core.protocol.LinkEvents
 import org.pocketlibre.core.protocol.Pocket
 import org.pocketlibre.core.protocol.PocketException
 import org.pocketlibre.core.protocol.PocketLink
@@ -30,7 +30,8 @@ import org.pocketlibre.core.protocol.PocketLink
  */
 @SuppressLint("MissingPermission")
 class BleLink private constructor() : PocketLink {
-    override val events = Channel<LinkEvent>(Channel.UNLIMITED)
+    private val queue = LinkEvents { hangUp() }
+    override val events get() = queue.incoming
     override var maxPayload = 20
         private set
 
@@ -61,7 +62,7 @@ class BleLink private constructor() : PocketLink {
                 val gone = PocketException("The recorder disconnected ($status).")
                 ready.completeExceptionally(gone)
                 waiting?.result?.completeExceptionally(gone)
-                events.trySend(LinkEvent.Disconnected("status $status"))
+                queue.offer(LinkEvent.Disconnected("status $status"))
                 // The permission can be taken away while connected, and an exception here would end the app.
                 runCatching { g.close() }
             }
@@ -86,10 +87,15 @@ class BleLink private constructor() : PocketLink {
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) = received(c, value)
     }
 
+    private fun hangUp() {
+        connected = false
+        runCatching { gatt.disconnect() }
+    }
+
     private fun received(c: BluetoothGattCharacteristic, value: ByteArray) {
         when (c.uuid) {
-            Pocket.COMMAND -> events.trySend(LinkEvent.Reply(value))
-            Pocket.AUDIO -> events.trySend(LinkEvent.Audio(value))
+            Pocket.COMMAND -> queue.offer(LinkEvent.Reply(value))
+            Pocket.AUDIO -> queue.offer(LinkEvent.Audio(value))
         }
     }
 
@@ -115,9 +121,8 @@ class BleLink private constructor() : PocketLink {
             }
             withTimeoutOrNull(timeoutMs) { pending.result.await() } ?: run {
                 // Android goes on waiting for this one and refuses all others, so the connection is of no use any more.
-                connected = false
-                events.trySend(LinkEvent.Disconnected("no answer to $what"))
-                runCatching { gatt.disconnect() }
+                hangUp()
+                queue.offer(LinkEvent.Disconnected("no answer to $what"))
                 throw PocketException("Bluetooth didn't answer ($what).")
             }
         } finally {
@@ -184,7 +189,7 @@ class BleLink private constructor() : PocketLink {
         // Closing at once can leave the link up inside the Bluetooth stack.
         if (was) delay(150)
         runCatching { gatt.close() }
-        events.close()
+        queue.close()
     }
 
     companion object {
