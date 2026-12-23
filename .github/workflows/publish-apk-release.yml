@@ -1,0 +1,60 @@
+name: Publish Pochette APK Release
+
+on:
+  push:
+    branches: [claude/confident-turing-v42gpu]
+    paths: [.github/workflows/publish-apk-release.yml]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag
+        required: true
+        default: v1.2.0
+      title:
+        description: Release title
+        required: true
+        default: Pochette 1.2.0
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Assemble and verify APK
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/cursor/android-companion-app-c675/desktop/get-apk.sh -o /tmp/get-apk.sh
+          bash /tmp/get-apk.sh /tmp
+          ls -lh /tmp/Pochette-Android.apk
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || 'v1.2.0' }}
+          TITLE: ${{ inputs.title || 'Pochette 1.2.0' }}
+        run: |
+          cat <<'EOF' > /tmp/notes.md
+          Pochette v1.2.0 for Android (arm64, Android 10+).
+
+          ### Highlights
+          - **Single bundled multilingual model:** Whisper `ggml-large-v3-turbo-q5_0` (high accuracy for Italian, German, and English), Silero VAD, pyannote 3.0, and CAM++.
+          - **Auto-detected language badges & Library filter:** Recordings show detected language and can be filtered alongside Quick Tags (`Personal`, `Work`, or custom tags in Settings).
+          - **In-transcript Find & long-press actions:** Search within any transcript and long-press a segment to create a task or copy.
+          - **Redesigned Notes tab:** Claude summary (`claude-sonnet-5-6` default) sits at the top without clutter.
+          - **Pocket PKT01 firmware 1.8 fixes:** Device-side delete (`APP&D` / Free up space), fetch stall timeouts with BLE fallback, JNI lifetime fix, and crash-log recovery.
+
+          ### Install
+          Download `Pochette-Android.apk` below on your Android phone and open it to install (updates in place over v1.0.0/v1.1.0, keeping existing recordings).
+
+          - **APK SHA-256:** `17b2fc01e558e5e65b3500594e726810c773090b580f92e34ff8354eab748c48`
+          EOF
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" /tmp/Pochette-Android.apk --clobber --repo "${{ github.repository }}"
+            gh release edit "$TAG" --draft=false --latest --title "$TITLE" --notes-file /tmp/notes.md --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" /tmp/Pochette-Android.apk \
+              --repo "${{ github.repository }}" \
+              --title "$TITLE" \
+              --notes-file /tmp/notes.md \
+              --latest
+          fi
