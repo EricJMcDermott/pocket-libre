@@ -257,12 +257,12 @@ class RecorderManagerTest {
     @Test fun `leaving the app again and again keeps the one watch that is running`() = runBlocking {
         manager.pair(found); settled()
         reachable = false
+        val before = keeps
         assertTrue(manager.watch())
-        eventually("watching") { manager.state.value.phase == Phase.WAITING }
-        val asked = keeps
+        eventually("watching") { manager.state.value.phase == Phase.WAITING && keeps == before + 1 }
         repeat(5) { assertFalse(manager.watch()) }
         delay(100)
-        assertEquals("not started again", asked, keeps)
+        assertEquals("not started again", before + 1, keeps)
         assertEquals(Phase.WAITING, manager.state.value.phase)
         manager.hold()
         assertEquals("waiting is nothing to report", Phase.IDLE to null, manager.state.value.let { it.phase to it.trouble })
