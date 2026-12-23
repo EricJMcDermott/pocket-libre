@@ -152,4 +152,35 @@ class TagsTest {
         assertEquals(listOf(false, true), only.tags.map { it.on })
         assertTrue("nothing to filter yet", state(null, recordings = emptyList()).tags.isEmpty())
     }
+
+    @Test fun `languages appear once there are several, and filter together with tags`() {
+        fun r(id: String, chosen: String?, heard: String?) =
+            Recording(id, id, true, 1_700_000_000_000, 1, 60_000, "$id.mp3", 10, id, "audio/mpeg", Recording.FROM_FILE, "a.mp3", language = chosen, detectedLanguage = heard)
+        val mixed = listOf(r("a", null, "en"), r("b", null, "de"), r("c", "it", "de"), r("d", null, null))
+        val tags = listOf(TagRow("work", "Work", 0))
+        fun state(recordings: List<Recording>, language: String? = null, tag: String? = null) =
+            libraryState(recordings, emptyList(), null, RecorderState(), null, setOf("a", "b"), tags, listOf(RecordingTag("a", "work"), RecordingTag("b", "work")), tag, language)
+        fun org.pocketlibre.android.ui.library.LibraryState.rows() = groups.flatMap { it.second }
+        fun org.pocketlibre.android.ui.library.LibraryState.metas() = rows().associate { it.id to it.meta }
+
+        val one = state(listOf(r("a", null, "de"), r("b", "de", "en"), r("d", null, null)))
+        assertTrue("one language needs no filter", one.languages.isEmpty())
+        assertTrue("and no names", one.metas().values.none { "German" in it })
+
+        val all = state(mixed)
+        assertEquals("the chosen one counts, not the one that was heard", listOf("German", "Italian", "English"), all.languages.map { it.name })
+        assertTrue(all.metas().getValue("a").endsWith("· English · Work"))
+        assertTrue(all.metas().getValue("c").endsWith("· Italian"))
+        assertTrue("not known yet", all.metas().getValue("d").endsWith("min"))
+
+        val german = state(mixed, "de")
+        assertEquals(listOf("b"), german.rows().map { it.id })
+        assertTrue("every row would say the same", "German" !in german.metas().getValue("b"))
+        assertEquals(listOf(true, false, false), german.languages.map { it.on })
+        assertEquals("hidden recordings aren't selected", setOf("b"), german.selection)
+
+        assertEquals(listOf("a", "b"), state(mixed, tag = "work").rows().map { it.id })
+        assertTrue("both have to fit", state(mixed, "it", "work").rows().isEmpty())
+        assertEquals("a language that is gone shows everything", 4, state(mixed, "fr").rows().size)
+    }
 }

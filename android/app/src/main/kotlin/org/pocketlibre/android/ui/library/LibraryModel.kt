@@ -17,6 +17,7 @@ import org.pocketlibre.android.data.Recording
 import org.pocketlibre.android.data.RecorderRow
 import org.pocketlibre.android.data.RecordingTag
 import org.pocketlibre.android.data.TagRow
+import org.pocketlibre.android.data.spoken
 import org.pocketlibre.android.recorder.Phase
 import org.pocketlibre.android.recorder.RecorderState
 import org.pocketlibre.android.recorder.Removal
@@ -40,14 +41,18 @@ fun RecorderState.words(): String = when (phase) {
 fun RecorderState.fraction(): Float? = transfer?.takeIf { it.total > 0 }?.let { (it.received.toFloat() / it.total).coerceIn(0f, 1f) }
 
 /** Everything the list shows, from everything it depends on. */
-fun libraryState(recordings: List<Recording>, jobs: List<JobRow>, recorder: RecorderRow?, state: RecorderState, playingId: String?, selection: Set<String>, tags: List<TagRow> = emptyList(), links: List<RecordingTag> = emptyList(), filter: String? = null): LibraryState {
+fun libraryState(recordings: List<Recording>, jobs: List<JobRow>, recorder: RecorderRow?, state: RecorderState, playingId: String?, selection: Set<String>, tags: List<TagRow> = emptyList(), links: List<RecordingTag> = emptyList(), filter: String? = null, language: String? = null): LibraryState {
     val work = jobs.filter { it.kind == JobRow.TRANSCRIBE }.associateBy { it.recordingId }
     val problem = state.problem?.let(Words::trouble)
     val shown = tags.firstOrNull { it.id == filter }
     val named = links.groupBy({ it.recordingId }) { it.tagId }.mapValues { (_, ids) -> tags.filter { it.id in ids } }
-    val visible = if (shown == null) recordings else recordings.filter { r -> named[r.id].orEmpty().any { it.id == shown.id } }
+    // One language needs no filter, and a name on every row would say nothing.
+    val languages = recordings.mapNotNullTo(HashSet()) { it.spoken }.takeIf { it.size > 1 }.orEmpty().sortedWith(compareBy({ Words.rank(it) }, { Words.language(it) }))
+    val spoken = language?.takeIf { it in languages }
+    val visible = recordings.filter { r -> (shown == null || named[r.id].orEmpty().any { it.id == shown.id }) && (spoken == null || r.spoken == spoken) }
+    val mixed = visible.mapNotNullTo(HashSet()) { it.spoken }.size > 1
     return LibraryState(
-        groups = visible.groupBy { Words.day(it.startedAt) }.map { (day, rows) -> day to rows.map { row(it, work[it.id], it.id == playingId, named[it.id].orEmpty().filter { t -> t.id != shown?.id }) } },
+        groups = visible.groupBy { Words.day(it.startedAt) }.map { (day, rows) -> day to rows.map { row(it, work[it.id], it.id == playingId, named[it.id].orEmpty().filter { t -> t.id != shown?.id }, mixed) } },
         paired = recorder?.confirmed == true,
         activity = if (state.busy) Activity(state.words(), state.fraction()) else null,
         problem = problem?.let { "${it.title}. ${it.text}" },
@@ -55,10 +60,11 @@ fun libraryState(recordings: List<Recording>, jobs: List<JobRow>, recorder: Reco
         selection = selection.intersect(visible.mapTo(HashSet()) { it.id }),
         attention = problem != null,
         tags = if (recordings.isEmpty()) emptyList() else tags.map { Tag(it.id, it.name, it.id == shown?.id) },
+        languages = languages.map { Tag(it, Words.language(it), it == spoken) },
     )
 }
 
-private fun row(r: Recording, job: JobRow?, playing: Boolean, tags: List<TagRow>): RecordingRow {
+private fun row(r: Recording, job: JobRow?, playing: Boolean, tags: List<TagRow>, mixed: Boolean): RecordingRow {
     val (line, kind) = when {
         job?.state == JobRow.FAILED -> (job.error ?: "Transcribing didn't work") to LineKind.PROBLEM
         job?.state == JobRow.RUNNING -> job.stage.ifEmpty { "Transcribing" } to LineKind.WORKING
@@ -68,25 +74,27 @@ private fun row(r: Recording, job: JobRow?, playing: Boolean, tags: List<TagRow>
         r.excerpt.isNotEmpty() -> r.excerpt to LineKind.EXCERPT
         else -> "Audio only" to LineKind.QUIET
     }
-    return RecordingRow(r.id, r.title, (listOf(Words.time(r.startedAt), Words.length(r.durationMs)) + tags.map { it.name }).joinToString(" · "), line, kind, job?.takeIf { it.state == JobRow.RUNNING }?.progress, playing, r.keepLocal)
+    return RecordingRow(r.id, r.title, (listOfNotNull(Words.time(r.startedAt), Words.length(r.durationMs), if (mixed) r.spoken?.let(Words::language) else null) + tags.map { it.name }).joinToString(" · "), line, kind, job?.takeIf { it.state == JobRow.RUNNING }?.progress, playing, r.keepLocal)
 }
 
 class LibraryModel(private val graph: Graph) : ViewModel() {
     private val selection = MutableStateFlow(emptySet<String>())
-    private val filter = MutableStateFlow<String?>(null)
+    private data class Filter(val tag: String? = null, val language: String? = null)
+    private val filter = MutableStateFlow(Filter())
     private val dao = graph.library.dao
     private val tags = combine(dao.tags(), dao.recordingTags(), filter, ::Triple)
 
     private val base = combine(graph.library.recordings(), graph.library.jobs.visible(), dao.recorderFlow(), ::Triple)
     val state: StateFlow<LibraryState> = combine(
         base, graph.recorder.state, graph.playback.state.map { if (it.playing) it.recordingId else null }.distinctUntilChanged(), selection, tags,
-    ) { (recordings, jobs, recorder), radio, playing, chosen, (tags, links, only) -> libraryState(recordings, jobs, recorder, radio, playing, chosen, tags, links, only) }
+    ) { (recordings, jobs, recorder), radio, playing, chosen, (tags, links, only) -> libraryState(recordings, jobs, recorder, radio, playing, chosen, tags, links, only.tag, only.language) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryState(loaded = false))
 
     val selected: List<String> get() = state.value.selection.toList()
 
     fun select(id: String) = selection.update { if (id in it) it - id else it + id }
-    fun show(tag: String?) { clearSelection(); filter.value = tag }
+    fun show(tag: String?) { clearSelection(); filter.update { it.copy(tag = tag) } }
+    fun showLanguage(code: String?) { clearSelection(); filter.update { it.copy(language = code) } }
     fun clearSelection() { selection.value = emptySet() }
     fun play(id: String) { viewModelScope.launch { dao.recording(id)?.let(graph.playback::toggle) } }
 

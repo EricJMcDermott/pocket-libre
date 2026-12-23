@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -22,17 +23,21 @@ import org.pocketlibre.android.ui.common.PochetteMark
 import org.pocketlibre.android.ui.common.PrimaryButton
 import org.pocketlibre.android.ui.common.QuietButton
 import org.pocketlibre.android.ui.common.SecondaryButton
+import org.pocketlibre.android.ui.common.greeting
 import org.pocketlibre.android.ui.theme.Pocket
 import org.pocketlibre.android.ui.theme.Type
 
 @Composable
 fun WelcomeScreen(onConnect: () -> Unit, onImport: () -> Unit, onSkip: () -> Unit) {
     val c = Pocket.colors
+    // With large type the words need the room, above all the last ones.
+    val large = LocalDensity.current.fontScale >= 1.3f
+    val space = if (large) 32.dp else 64.dp
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Spacer(Modifier.height(64.dp))
-            PochetteMark(148.dp, Modifier.align(Alignment.CenterHorizontally))
-            Spacer(Modifier.height(64.dp))
+            Spacer(Modifier.height(space))
+            PochetteMark(if (large) 112.dp else 148.dp, Modifier.align(Alignment.CenterHorizontally).greeting())
+            Spacer(Modifier.height(space))
             Text("Pochette", Modifier.padding(horizontal = Pocket.margin).padding(bottom = 6.dp), style = Type.title, color = c.action)
             Text("Your recordings\nstay here", Modifier.padding(horizontal = Pocket.margin).semantics { heading() }, style = Type.screen, color = c.ink)
             Text(

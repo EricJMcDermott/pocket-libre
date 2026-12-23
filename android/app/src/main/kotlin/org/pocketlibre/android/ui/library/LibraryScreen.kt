@@ -1,6 +1,9 @@
 package org.pocketlibre.android.ui.library
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,6 +38,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -43,7 +48,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -65,6 +72,9 @@ import org.pocketlibre.android.ui.common.ScreenTitle
 import org.pocketlibre.android.ui.common.SecondaryButton
 import org.pocketlibre.android.ui.common.ToolButton
 import org.pocketlibre.android.ui.common.Tab
+import org.pocketlibre.android.ui.common.PlayPause
+import org.pocketlibre.android.ui.common.fadingEnds
+import org.pocketlibre.android.ui.common.greeting
 import org.pocketlibre.android.ui.common.Tag
 import org.pocketlibre.android.ui.common.TopBar
 import org.pocketlibre.android.ui.theme.Pocket
@@ -100,6 +110,8 @@ data class LibraryState(
     val attention: Boolean = false,
     /** The one that is on is all that is shown; none means everything. */
     val tags: List<Tag> = emptyList(),
+    /** The same for languages; empty unless there are several. */
+    val languages: List<Tag> = emptyList(),
 )
 
 interface LibraryActions {
@@ -108,6 +120,7 @@ interface LibraryActions {
     fun select(id: String) {}
     fun clearSelection() {}
     fun show(tag: String?) {}
+    fun showLanguage(code: String?) {}
     fun askSelected() {}
     fun deleteSelected() {}
     fun search() {}
@@ -136,19 +149,40 @@ fun LibraryScreen(state: LibraryState, actions: LibraryActions, modifier: Modifi
             }
         }
         val only = state.tags.firstOrNull { it.on }
-        val empty = state.loaded && state.groups.isEmpty() && only == null
+        val spoken = state.languages.firstOrNull { it.on }
+        val empty = state.loaded && state.groups.isEmpty() && only == null && spoken == null
         if (empty && state.activity == null) {
             Empty(state, actions)
             return@Column
         }
-        PullToRefreshBox(false, { if (state.paired) actions.sync() else actions.recorder() }, Modifier.fillMaxSize()) {
+        val busy = state.activity != null && state.paired
+        val pull = rememberPullToRefreshState()
+        PullToRefreshBox(
+            busy, { if (state.paired) actions.sync() else actions.recorder() }, Modifier.fillMaxSize(), pull,
+            indicator = {
+                // Fetching can take long, so it turns beside the title and leaves with it, instead of over the list.
+                PullToRefreshDefaults.Indicator(
+                    pull, busy,
+                    Modifier.align(Alignment.TopEnd).padding(end = Pocket.margin - 8.dp).graphicsLayer {
+                        translationY = -list.firstVisibleItemScrollOffset.toFloat()
+                        alpha = if (list.firstVisibleItemIndex == 0) 1f else 0f
+                    },
+                    containerColor = Pocket.colors.paper, color = Pocket.colors.action, maxDistance = 44.dp,
+                )
+            },
+        ) {
             LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 24.dp)) {
                 item("title") { ScreenTitle("Library", Modifier.padding(bottom = 4.dp)) }
-                if (state.tags.isNotEmpty()) item("tags") { Filter(state.tags, actions::show) }
+                if (state.tags.isNotEmpty()) item("tags") { Filter("All", state.tags, actions::show) }
+                if (state.languages.isNotEmpty()) item("languages") { Filter("All languages", state.languages, actions::showLanguage) }
                 item("now") { Now(state, actions) }
-                if (only != null && state.groups.isEmpty()) item("none") {
+                if ((only != null || spoken != null) && state.groups.isEmpty()) item("none") {
                     Text(
-                        "Nothing is tagged “${only.name}” yet. Open a recording and tap “Add tag” under its title.",
+                        when {
+                            spoken == null -> "Nothing is tagged “${only?.name}” yet. Open a recording and tap “Add tag” under its title."
+                            only == null -> "Nothing in ${spoken.name} yet."
+                            else -> "Nothing in ${spoken.name} yet. Only recordings tagged “${only.name}” are shown."
+                        },
                         Modifier.padding(horizontal = Pocket.margin, vertical = 24.dp), style = Type.body, color = Pocket.colors.quiet,
                     )
                 }
@@ -173,9 +207,10 @@ fun LibraryScreen(state: LibraryState, actions: LibraryActions, modifier: Modifi
 
 /** Reads like the tabs of a recording: words on a line, the chosen one underlined. */
 @Composable
-private fun Filter(tags: List<Tag>, onShow: (String?) -> Unit) = Column {
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
-        Tab("All", tags.none { it.on }) { onShow(null) }
+private fun Filter(all: String, tags: List<Tag>, onShow: (String?) -> Unit) = Column {
+    val scroll = rememberScrollState()
+    Row(Modifier.fadingEnds(scroll).horizontalScroll(scroll).padding(horizontal = 8.dp)) {
+        Tab(all, tags.none { it.on }) { onShow(null) }
         tags.forEach { t -> Tab(t.name, t.on) { onShow(t.id) } }
     }
     Hairline()
@@ -289,10 +324,11 @@ private fun Entry(row: RecordingRow, selected: Boolean, selecting: Boolean, acti
                     .semantics { contentDescription = if (row.playing) "Pause ${row.title}" else "Play ${row.title}" },
                 contentAlignment = Alignment.Center,
             ) {
+                val on by animateFloatAsState(if (row.playing) 1f else 0f, if (Pocket.still) snap() else spring(0.86f, 400f), label = "row")
                 Box(
-                    Modifier.size(40.dp).background(if (row.playing) c.action else c.key, CircleShape).border(1.dp, if (row.playing) c.action else c.keyEdge, CircleShape),
+                    Modifier.size(40.dp).background(lerp(c.key, c.action, on), CircleShape).border(1.dp, lerp(c.keyEdge, c.action, on), CircleShape),
                     contentAlignment = Alignment.Center,
-                ) { Icon(if (row.playing) Icons.Pause else Icons.Play, null, Modifier.size(20.dp), tint = if (row.playing) c.onAction else c.ink) }
+                ) { PlayPause(row.playing, 20.dp, lerp(c.ink, c.onAction, on)) }
             }
         }
     }
@@ -305,7 +341,7 @@ private fun Empty(state: LibraryState, actions: LibraryActions) {
         ScreenTitle("Library")
         if (state.problem != null) Notice(state.problem, Modifier.padding(horizontal = Pocket.margin, vertical = 12.dp), state.problemAction, onAction = actions::fix, onDismiss = actions::dismissProblem)
         Column(Modifier.fillMaxWidth().padding(top = 36.dp, bottom = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PochetteMark(112.dp)
+            PochetteMark(112.dp, Modifier.greeting())
             Spacer(Modifier.height(16.dp))
             Text(if (state.paired) "Nothing recorded yet" else "No recordings yet", style = Type.heading, color = c.ink, textAlign = TextAlign.Center)
             Text(

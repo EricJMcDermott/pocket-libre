@@ -48,6 +48,9 @@ data class Recording(
     }
 }
 
+/** The language of a recording: the one chosen for it, otherwise the one that was heard. */
+val Recording.spoken: String? get() = language?.ifEmpty { null } ?: detectedLanguage
+
 /** Which recording on which recorder became which recording here, so nothing is fetched twice. */
 @Entity(tableName = "source_map", primaryKeys = ["recorderId", "date", "name", "durationS"], indices = [Index("recordingId")])
 data class SourceMap(
