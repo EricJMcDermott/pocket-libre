@@ -76,6 +76,9 @@ object Words {
     }
 
     val languages = listOf("" to "Detect automatically", "de" to "German", "it" to "Italian", "en" to "English")
+    /** Where a language stands in a list: the ones the app is made for first, then the rest. */
+    fun rank(code: String): Int = languages.indexOfFirst { it.first == code }.let { if (it < 0) languages.size else it }
+
     fun language(code: String?): String = languages.firstOrNull { it.first == code }?.second
         ?: code?.let { Locale.forLanguageTag(it).getDisplayLanguage(Locale.ENGLISH) }.orEmpty()
 }

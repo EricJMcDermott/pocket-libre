@@ -2,6 +2,9 @@ package org.pocketlibre.android.ui.common
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -108,6 +111,8 @@ fun Waveform(
         val pitch = with(density) { 5.dp.toPx() }
         val count = (constraints.maxWidth / pitch).toInt().coerceAtLeast(1)
         val bars = remember(peaks, count) { peaks?.let { PeakMeter.bars(it, count) } }
+        // Grows under the finger and snaps back.
+        val held by animateFloatAsState(if (finger >= 0) 1.12f else 1f, if (Pocket.still || finger < 0) snap() else spring(0.7f, 500f), label = "grip")
         Canvas(Modifier.fillMaxWidth().height(height)) {
             val bar = 2.6.dp.toPx()
             val head = if (finger >= 0) finger.coerceIn(0f, size.width) else if (durationMs > 0) size.width * positionMs / durationMs else 0f
@@ -120,7 +125,7 @@ fun Waveform(
                 )
             }
             for (m in marks) if (durationMs > 0) drawCircle(c.amber, 3.dp.toPx(), Offset(size.width * m / durationMs, 3.dp.toPx()))
-            val grip = if (finger >= 0) 7.dp.toPx() else 4.5.dp.toPx()
+            val grip = (if (finger >= 0) 7.dp.toPx() else 4.5.dp.toPx()) * held
             val x = head.coerceIn(grip, size.width - grip)
             drawRoundRect(c.action, Offset(x - 1.dp.toPx(), 6.dp.toPx()), Size(2.dp.toPx(), size.height - 12.dp.toPx()), CornerRadius(1.dp.toPx()))
             drawCircle(c.action, grip, Offset(x, size.height - grip))

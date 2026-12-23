@@ -80,7 +80,7 @@ fun Deck(
             Speed(speed, onSpeed)
             Key("Back ten seconds", { onSkip(-10_000) }) { SkipFace("−10") }
             Key(if (playing) "Pause" else "Play", onToggle, size = 72.dp, strong = true) {
-                Icon(if (playing) Icons.Pause else Icons.Play, null, Modifier.size(32.dp), tint = c.onAction)
+                PlayPause(playing, 32.dp, c.onAction)
             }
             Key("Forward ten seconds", { onSkip(10_000) }) { SkipFace("+10") }
             Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) { ToolButton(Icons.Bookmark, "Mark this moment", onMark) }

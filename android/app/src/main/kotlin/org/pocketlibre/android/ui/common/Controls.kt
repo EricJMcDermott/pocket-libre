@@ -1,6 +1,8 @@
 package org.pocketlibre.android.ui.common
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -46,8 +48,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +61,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -313,6 +319,16 @@ fun ProgressLine(progress: Float?, modifier: Modifier = Modifier) {
 fun Tick(checked: Boolean, label: String, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     val c = Pocket.colors
     val haptics = LocalHapticFeedback.current
+    val still = Pocket.still
+    val size = remember { Animatable(1f) }
+    var before by remember { mutableStateOf(checked) }
+    LaunchedEffect(checked) {
+        if (checked && !before && !still) {
+            size.snapTo(0.8f)
+            size.animateTo(1f, spring(0.6f, 900f))
+        } else size.snapTo(1f)
+        before = checked
+    }
     Box(
         modifier.sizeIn(48.dp, 48.dp).toggleable(checked, role = Role.Checkbox) {
             haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
@@ -321,7 +337,7 @@ fun Tick(checked: Boolean, label: String, onChange: (Boolean) -> Unit, modifier:
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(24.dp).clip(CircleShape).background(if (checked) c.action else Color.Transparent).border(1.6.dp, if (checked) c.action else c.quiet, CircleShape),
+            Modifier.graphicsLayer { scaleX = size.value; scaleY = size.value }.size(24.dp).clip(CircleShape).background(if (checked) c.action else Color.Transparent).border(1.6.dp, if (checked) c.action else c.quiet, CircleShape),
             contentAlignment = Alignment.Center,
         ) { if (checked) Icon(Icons.Check, null, Modifier.size(16.dp), tint = c.onAction) }
     }

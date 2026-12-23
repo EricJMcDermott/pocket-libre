@@ -1,5 +1,7 @@
 package org.pocketlibre.android.ui.common
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,12 +49,13 @@ import org.pocketlibre.android.ui.theme.Type
 @Composable
 fun Tab(text: String, on: Boolean, onClick: () -> Unit) {
     val c = Pocket.colors
+    val ink by animateColorAsState(if (on) c.ink else c.quiet, tween(if (Pocket.still) 0 else 160), label = "tab")
     Column(
         Modifier.clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).clickable(role = Role.Tab, onClick = onClick)
             .semantics { selected = on }.width(IntrinsicSize.Max).heightIn(min = 48.dp).padding(horizontal = 12.dp),
         verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(text, Modifier.padding(bottom = 11.dp), style = Type.label, color = if (on) c.ink else c.quiet, maxLines = 1)
+        Text(text, Modifier.padding(bottom = 11.dp), style = Type.label, color = ink, maxLines = 1)
         Box(Modifier.fillMaxWidth().height(2.dp).background(if (on) c.action else Color.Transparent, CircleShape))
     }
 }
