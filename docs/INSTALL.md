@@ -46,20 +46,23 @@ what is still on it*. Fetch those recordings with the old app first.
 
 ## 3. Read, search, write notes
 
-- **Transcript** shows who said what. Tap a line to hear it; press and hold to
-  correct it. Tap a speaker's name to change it everywhere in that recording.
+- **Transcript** shows who said what. Tap a line to hear it. Press and hold it to
+  add it to your tasks, bookmark, copy or correct it, or ask Claude about it. Tap
+  a speaker's name to change it everywhere in that recording.
 - The magnifier in a transcript finds a word in it. The one in the library
   searches everything.
 - **Notes** has Claude's summary at the top once you've asked for one, then the
   action items. Tap **+** to keep a suggestion as a task. **Add a personal
   note** is below.
-- Tags sort recordings. They stay on the phone.
+- **Ask** answers questions about a recording, with your own Claude key.
+- Tags sort recordings. They stay on the phone. If you have recordings in
+  several languages, the library can show one language at a time.
 
 Writing down speech takes time and battery, more so for long recordings. You can
 leave the app meanwhile; a notification shows how far it is.
 
-If a transcript came out in the wrong language, choose the language in
-**Settings**, then **Transcribe again** in the recording's menu.
+If a transcript came out in the wrong language, tap the language under the
+recording's title and choose the right one.
 
 ## 4. Your Mac
 
