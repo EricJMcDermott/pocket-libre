@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -49,7 +51,9 @@ import org.pocketlibre.android.ui.detail.DetailActions
 import org.pocketlibre.android.ui.detail.DetailScreen
 import org.pocketlibre.android.ui.detail.DetailState
 import org.pocketlibre.android.ui.detail.ExportSheet
+import org.pocketlibre.android.ui.detail.LineChoices
 import org.pocketlibre.android.ui.detail.LineSheet
+import org.pocketlibre.android.ui.detail.lineActions
 import org.pocketlibre.android.ui.detail.VoiceSheet
 import org.pocketlibre.android.ui.detail.Work
 import org.pocketlibre.android.ui.library.LibraryActions
@@ -154,6 +158,12 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
         Column { LibraryScreen(Samples.filtered.copy(groups = emptyList()), object : LibraryActions {}, Modifier.weight(1f)); BottomBar(false, {}, {}) }
     }
 
+    @Test fun languages() = shot("08-library-languages") { Column { LibraryScreen(Samples.mixed, object : LibraryActions {}, Modifier.weight(1f)); BottomBar(false, {}, {}) } }
+    @Test fun oneLanguage() = shot("08-library-languages-german") { Column { LibraryScreen(Samples.german, object : LibraryActions {}, Modifier.weight(1f)); BottomBar(false, {}, {}) } }
+    @Test fun noneInGerman() = shot("08-library-languages-nothing") {
+        Column { LibraryScreen(Samples.german.copy(groups = emptyList(), tags = Samples.tags.map { it.copy(on = it.id == "work") }), object : LibraryActions {}, Modifier.weight(1f)); BottomBar(false, {}, {}) }
+    }
+
     private val stopped = mutableStateOf(PlaybackState())
     @Test fun transcript() = shot("10-transcript") { DetailScreen(Samples.detail.copy(startOnNotes = false), still, Samples.peaks, object : DetailActions {}) }
     @Test fun finding() = shot("16-find", {
@@ -175,12 +185,25 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
     @Test fun notesBelow() = shot("12-summary-further-down", { rule.onNode(androidx.compose.ui.test.hasScrollToIndexAction()).performScrollToIndex(12) }) { DetailScreen(Samples.summarized, still, Samples.peaks, object : DetailActions {}) }
     @Test fun notesLocal() = shot("14-notes-never-to-claude") { DetailScreen(Samples.detail.copy(tasks = emptyList(), marks = emptyList(), note = "", local = true), still, Samples.peaks, object : DetailActions {}) }
     @Test fun working() = shot("13-working") {
-        DetailScreen(DetailState("2", "Tuesday 11:05", "22 December 2026, 11:05 · 8 min", 480_000, work = Work("j", "Transcribing", 0.42f), language = "Detect automatically"), stopped, Samples.peaks, object : DetailActions {})
+        DetailScreen(DetailState("2", "Tuesday 11:05", "22 December 2026, 11:05 · 8 min", 480_000, work = Work("j", "Transcribing", 0.42f)), stopped, Samples.peaks, object : DetailActions {})
     }
     @Test fun audioOnly() = shot("14-audio-only") { DetailScreen(DetailState("2", "Tuesday 11:05", "22 December 2026, 11:05 · 8 min", 480_000), stopped, Samples.peaks, object : DetailActions {}) }
     @Test fun failed() = shot("15-failed") {
         DetailScreen(DetailState("2", "Tuesday 11:05", "22 December 2026, 11:05 · 8 min", 480_000, work = Work("j", "This didn't work. The recording itself is safe.", null, failed = true)), stopped, Samples.peaks, object : DetailActions {})
     }
+
+    @Test fun transcriptScrolled() = shot("10-transcript-scrolled", { rule.onNode(androidx.compose.ui.test.hasScrollToIndexAction()).performScrollToIndex(3) }) {
+        DetailScreen(Samples.detail.copy(startOnNotes = false), stopped, Samples.peaks, object : DetailActions {})
+    }
+    /** Wherever a finger leaves the page, not only where the app itself puts it. */
+    @Test fun transcriptAnywhere() = shot("10-transcript-stopped-anywhere", { drag(212) }) { DetailScreen(Samples.detail.copy(startOnNotes = false), stopped, Samples.peaks, object : DetailActions {}) }
+    @Test fun notesAnywhere() = shot("12-summary-stopped-anywhere", { drag(236) }) { DetailScreen(Samples.summarized, stopped, Samples.peaks, object : DetailActions {}) }
+    private fun drag(dp: Int) = rule.onNode(androidx.compose.ui.test.hasScrollToIndexAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, dp * RuntimeEnvironment.getApplication().resources.displayMetrics.density) }
+    @Test fun following() = shot("10-transcript-following") {
+        DetailScreen(Samples.detail.copy(startOnNotes = false), remember { mutableStateOf(PlaybackState("1", "Kitchen plans with Marta", true, 84_000, 1_931_000)) }, Samples.peaks, object : DetailActions {})
+    }
+    @Test fun choices() = sheet("19-line-choices", "0:48") { LineChoices(Samples.paragraphs[2].lines[0], lineActions(Samples.paragraphs[2].lines[0], false, object : DetailActions {})) }
+    @Test fun askQuoting() = shot("41-ask-quoting") { AskScreen(AskState(about = "About “Kitchen plans with Marta”"), object : AskActions {}, quote = Samples.paragraphs[2].lines[1].text) }
 
     @Test fun lineSheet() = sheet("20-correct", "Correct this line") { LineSheet(Samples.paragraphs[1].lines[2], Samples.voices, {}) { _, _, _ -> } }
     @Test fun voiceSheet() = sheet("21-speaker", "Who is this?") { VoiceSheet(Samples.voices[1], Samples.voices.take(1), {}, {}) }

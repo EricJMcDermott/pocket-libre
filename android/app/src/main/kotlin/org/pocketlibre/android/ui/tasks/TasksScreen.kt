@@ -1,5 +1,10 @@
 package org.pocketlibre.android.ui.tasks
 
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,10 +31,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import org.pocketlibre.android.ui.common.Hairline
 import org.pocketlibre.android.ui.common.Icons
 import org.pocketlibre.android.ui.common.LineField
@@ -39,6 +47,7 @@ import org.pocketlibre.android.ui.common.SectionLabel
 import org.pocketlibre.android.ui.common.Sheet
 import org.pocketlibre.android.ui.common.Tick
 import org.pocketlibre.android.ui.common.ToolButton
+import org.pocketlibre.android.ui.common.fadesUnder
 import org.pocketlibre.android.ui.common.TopBar
 import org.pocketlibre.android.ui.theme.Pocket
 import org.pocketlibre.android.ui.theme.Type
@@ -58,6 +67,13 @@ interface TaskActions {
 fun TasksScreen(tasks: List<TaskItem>, actions: TaskActions, modifier: Modifier = Modifier) {
     val c = Pocket.colors
     var editing by remember { mutableStateOf<TaskItem?>(null) }
+    // A ticked task shows its tick before it moves away.
+    var ticking by remember { mutableStateOf(false) }
+    LaunchedEffect(ticking) { if (ticking) { delay(600); ticking = false } }
+    val place: FiniteAnimationSpec<IntOffset> = if (ticking && !Pocket.still) tween(260, 180) else spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold)
+    val rows = object : TaskActions by actions {
+        override fun done(id: String, done: Boolean) { ticking = done; actions.done(id, done) }
+    }
     LazyColumn(modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item("bar") { TopBar() }
         item("title") { ScreenTitle("Tasks") }
@@ -71,9 +87,9 @@ fun TasksScreen(tasks: List<TaskItem>, actions: TaskActions, modifier: Modifier 
                 )
             }
         }
-        items(open, { it.id }) { TaskRow(it, actions, { editing = it }, Modifier.animateItem()) }
+        items(open, { it.id }) { TaskRow(it, rows, { editing = it }, Modifier.animateItem(placementSpec = place)) }
         if (done.isNotEmpty()) item("done") { SectionLabel("Done") }
-        items(done, { it.id }) { TaskRow(it, actions, { editing = it }, Modifier.animateItem()) }
+        items(done, { it.id }) { TaskRow(it, rows, { editing = it }, Modifier.animateItem(placementSpec = place)) }
     }
     editing?.let { task ->
         Sheet({ editing = null }, "Task") { EditTask(task.text, { actions.edit(task.id, it); editing = null }, { actions.delete(task.id); editing = null }) }
@@ -115,15 +131,16 @@ fun TaskRow(task: TaskItem, actions: TaskActions, onEdit: () -> Unit, modifier: 
     val c = Pocket.colors
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = Pocket.margin), verticalAlignment = Alignment.Top) {
-            Tick(task.done, task.text, { actions.done(task.id, it) }, Modifier.padding(top = 2.dp))
+            Tick(task.done, task.text, { actions.done(task.id, it) }, Modifier.padding(top = 2.dp).fadesUnder(8.dp))
             Column(Modifier.weight(1f).heightIn(min = 52.dp).padding(start = 4.dp)) {
+                var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
                 Text(
-                    task.text, Modifier.fillMaxWidth().clickable(onClickLabel = "Edit", onClick = onEdit).padding(top = 14.dp, bottom = if (task.source == null) 14.dp else 2.dp),
-                    style = Type.body.copy(textDecoration = if (task.done) TextDecoration.LineThrough else null), color = if (task.done) c.quiet else c.ink,
+                    task.text, Modifier.fadesUnder(bottom = if (task.source == null) 14.dp else 2.dp) { layout }.fillMaxWidth().clickable(onClickLabel = "Edit", onClick = onEdit).padding(top = 14.dp, bottom = if (task.source == null) 14.dp else 2.dp),
+                    style = Type.body.copy(textDecoration = if (task.done) TextDecoration.LineThrough else null), color = if (task.done) c.quiet else c.ink, onTextLayout = { layout = it },
                 )
                 if (task.source != null) {
                     Text(
-                        task.source, Modifier.clickable(onClickLabel = "Listen") { actions.open(task) }.padding(top = 2.dp, bottom = 14.dp),
+                        task.source, Modifier.fadesUnder(1.dp).clickable(onClickLabel = "Listen") { actions.open(task) }.padding(top = 2.dp, bottom = 14.dp),
                         style = Type.meta, color = c.action,
                     )
                 }

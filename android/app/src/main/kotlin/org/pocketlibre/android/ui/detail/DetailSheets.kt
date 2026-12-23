@@ -81,6 +81,19 @@ fun LineSheet(line: Line, voices: List<Voice>, onListen: () -> Unit, onSave: (te
     }
 }
 
+/** A line someone held, and what to do with it. */
+@Composable
+fun LineChoices(line: Line, choices: List<Pair<String, () -> Unit>>) {
+    val c = Pocket.colors
+    Column {
+        Text(line.text, Modifier.padding(horizontal = Pocket.margin).padding(bottom = 10.dp), style = Type.body, color = c.quiet, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        choices.forEach { (name, run) ->
+            Hairline(Modifier.padding(horizontal = Pocket.margin))
+            LinkRow(name, run, chevron = false)
+        }
+    }
+}
+
 @Composable
 fun MarkSheet(mark: Mark, onSave: (String) -> Unit, onDelete: () -> Unit) {
     var label by rememberSaveable { mutableStateOf(mark.label) }

@@ -39,6 +39,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -47,10 +49,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import org.pocketlibre.android.ui.common.ButtonColumn
@@ -98,9 +102,12 @@ interface AskActions {
 }
 
 @Composable
-fun AskScreen(state: AskState, actions: AskActions, suggestions: List<String> = SUGGESTIONS) {
+fun AskScreen(state: AskState, actions: AskActions, suggestions: List<String> = SUGGESTIONS, quote: String? = null) {
     val c = Pocket.colors
-    var draft by rememberSaveable { mutableStateOf("") }
+    // With something quoted, only the question itself is missing: the cursor waits right below.
+    var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(quote?.let { "“$it”\n" }.orEmpty().let { TextFieldValue(it, TextRange(it.length)) }) }
+    val field = remember { FocusRequester() }
+    if (quote != null && state.loaded && state.hasKey && !state.nothing) LaunchedEffect(Unit) { field.requestFocus() }
     var menu by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     val last = state.bubbles.lastOrNull()
@@ -152,16 +159,17 @@ fun AskScreen(state: AskState, actions: AskActions, suggestions: List<String> = 
             }
         }
         if (!state.nothing) {
+            val ready = draft.text.isNotBlank()
             Row(
                 Modifier.fillMaxWidth().background(c.deck, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).navigationBarsPadding().padding(start = Pocket.margin, end = 14.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 BasicTextField(
-                    draft, { draft = it }, Modifier.weight(1f).semantics { contentDescription = "Your question" }, textStyle = Type.body.copy(color = c.ink), cursorBrush = SolidColor(c.action), maxLines = 6,
+                    draft, { draft = it }, Modifier.weight(1f).focusRequester(field).semantics { contentDescription = "Your question" }, textStyle = Type.body.copy(color = c.ink), cursorBrush = SolidColor(c.action), maxLines = 6,
                     keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
                     decorationBox = { inner ->
                         Box(Modifier.heightIn(min = 52.dp).padding(vertical = 14.dp), contentAlignment = Alignment.CenterStart) {
-                            if (draft.isEmpty()) Text("Ask a question", style = Type.body, color = c.quiet)
+                            if (draft.text.isEmpty()) Text("Ask a question", style = Type.body, color = c.quiet)
                             inner()
                         }
                     },
@@ -170,8 +178,8 @@ fun AskScreen(state: AskState, actions: AskActions, suggestions: List<String> = 
                     if (state.running) {
                         Key("Stop", actions::stop) { Icon(Icons.Stop, null, tint = c.ink) }
                     } else {
-                        Key("Send", { if (draft.isNotBlank()) { actions.ask(draft.trim()); draft = "" } }, strong = draft.isNotBlank(), enabled = draft.isNotBlank()) {
-                            Icon(Icons.Send, null, tint = if (draft.isNotBlank()) c.onAction else c.quiet)
+                        Key("Send", { if (ready) { actions.ask(draft.text.trim()); draft = TextFieldValue() } }, strong = ready, enabled = ready) {
+                            Icon(Icons.Send, null, tint = if (ready) c.onAction else c.quiet)
                         }
                     }
                 }

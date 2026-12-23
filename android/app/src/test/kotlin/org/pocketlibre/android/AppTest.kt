@@ -10,7 +10,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -167,6 +170,61 @@ class AppTest {
         shown("Marta")
         shown("Speaker 1")
         assertEquals(one.id, runBlocking { graph.library.dao.segments("r1", 1).first().speakerId })
+    }
+
+    private fun options(line: String) {
+        ui.onNodeWithText(line, substring = true).performTouchInput { longClick(topLeft + androidx.compose.ui.geometry.Offset(20f, 20f)) }
+        ui.waitForIdle()
+        shown("Listen from here")
+    }
+
+    @Test fun `holding a line offers what can be done with it`() {
+        tap("Skip for now")
+        // The tests have no Android Keystore; that a key is there is all that matters here.
+        ui.activity.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit().putString("aiKey", "unreadable").commit()
+        graph.prefs.update { it }
+        recording(listOf("Die Hecke braucht Wasser.", "Sonst nichts."))
+        tap("Gärtnerei")
+        tap("Transcript")
+        options("Die Hecke")
+        shown("0:00")
+        tap("Add to Tasks")
+        shown("Added to Tasks")
+        val task = runBlocking { graph.library.dao.tasksOf("r1") }.single()
+        assertEquals(listOf<Any?>("Die Hecke braucht Wasser.", 0L), listOf(task.text, task.timeMs))
+        tap("Undo")
+        ui.waitUntil(10_000) { runBlocking { graph.library.dao.tasksOf("r1") }.isEmpty() }
+
+        options("Die Hecke")
+        tap("Bookmark")
+        ui.waitUntil(10_000) { runBlocking { graph.library.dao.bookmarks("r1") }.size == 1 }
+
+        options("Die Hecke")
+        tap("Correct this line")
+        ui.waitUntil(10_000) { ui.onAllNodesWithText("Save").fetchSemanticsNodes().isNotEmpty() }
+        androidx.test.espresso.Espresso.pressBack()
+
+        options("Die Hecke")
+        tap("Ask Claude about this")
+        ui.waitUntil(10_000) { ui.onAllNodesWithContentDescription("Your question").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Your question").assertTextContains("“Die Hecke braucht Wasser.”", substring = true)
+        press("Back")
+
+        runBlocking { graph.library.updateFlags("r1") { it.copy(keepLocal = true) } }
+        options("Die Hecke")
+        assertTrue("stays on this phone", ui.onAllNodesWithText("Ask Claude about this").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun `the language under the title can be changed`() {
+        tap("Skip for now")
+        recording()
+        tap("Gärtnerei")
+        shown("German")
+        press("More")
+        assertTrue("only in one place", ui.onAllNodesWithText("Language").fetchSemanticsNodes().isEmpty())
+        androidx.test.espresso.Espresso.pressBack()
+        tap("German")
+        shown("Italian")
     }
 
     @Test fun `what was open survives being recreated`() {

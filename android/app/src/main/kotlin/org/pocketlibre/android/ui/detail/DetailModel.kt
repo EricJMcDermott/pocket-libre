@@ -29,6 +29,7 @@ import org.pocketlibre.android.data.SpeakerRow
 import org.pocketlibre.android.data.SummaryRow
 import org.pocketlibre.android.data.SummaryWire
 import org.pocketlibre.android.data.TaskRow
+import org.pocketlibre.android.data.spoken
 import org.pocketlibre.android.ui.common.Tag
 import org.pocketlibre.android.ui.common.Words
 import org.pocketlibre.android.ui.library.remove
@@ -149,7 +150,7 @@ class DetailModel(private val graph: Graph, val id: String, private val at: Long
             summaryProblem = mine?.failure?.let(Assistant::explain),
             work = job?.let { work(it) },
             silent = r.silent, complete = r.transcriptComplete, local = r.keepLocal,
-            language = Words.language(language) + if (language.isEmpty() && r.detectedLanguage != null) " (${Words.language(r.detectedLanguage)})" else "",
+            spoken = (r.spoken ?: general).takeIf { it.isNotEmpty() }?.let(Words::language).orEmpty(),
             languageTag = language,
             conflicts = a.conflicts,
             startOnNotes = r.note.isNotBlank() || a.tasks.isNotEmpty() || summary != null,
@@ -181,6 +182,11 @@ class DetailModel(private val graph: Graph, val id: String, private val at: Long
     fun mark(ms: Long, onName: (Mark) -> Unit) = go {
         val b = library.addBookmark(id, ms, "")
         graph.say("Marked ${Clock.short(ms)}", "Name it") { onName(Mark(b.id, b.timeMs, b.label)) }
+    }
+
+    fun addTask(line: Line) = go {
+        val t = library.addTask(line.text, id, line.id, line.startMs)
+        graph.say("Added to Tasks", "Undo") { library.deleteTask(t.id) }
     }
 
     fun renameMark(mark: Mark, label: String) = go { library.renameBookmark(mark.id, label.trim()) }

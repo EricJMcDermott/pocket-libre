@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,6 +38,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -56,9 +58,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -79,7 +84,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.pocketlibre.android.playback.PlaybackState
 import org.pocketlibre.android.ui.common.Deck
+import org.pocketlibre.android.ui.common.Edge
 import org.pocketlibre.android.ui.common.Hairline
+import org.pocketlibre.android.ui.common.LocalEdge
+import org.pocketlibre.android.ui.common.fadesUnder
+import org.pocketlibre.android.ui.common.page
 import org.pocketlibre.android.ui.common.Icons
 import org.pocketlibre.android.ui.common.Notice
 import org.pocketlibre.android.ui.common.ProgressLine
@@ -143,7 +152,8 @@ data class DetailState(
     val silent: Boolean = false,
     val complete: Boolean = false,
     val local: Boolean = false,
-    val language: String = "",
+    /** What is spoken, as far as anyone knows. */
+    val spoken: String = "",
     val languageTag: String = "",
     val conflicts: Int = 0,
     val startOnNotes: Boolean = false,
@@ -163,6 +173,11 @@ interface DetailActions : TaskActions {
     fun mark(ms: Long) {}
     fun editMark(mark: Mark) {}
     fun editLine(line: Line) {}
+    /** Everything that can be done with one line. */
+    fun choose(line: Line) {}
+    fun addTask(line: Line) {}
+    fun copy(line: Line) {}
+    fun ask(line: Line) {}
     fun editVoice(voiceId: String) {}
     fun tag() {}
     fun export() {}
@@ -193,7 +208,6 @@ fun DetailScreen(state: DetailState, playback: State<PlaybackState>, peaks: Byte
     val position by remember(state.id) { derivedStateOf { if (playback.value.recordingId == state.id) playback.value.positionMs else parked } }
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
-    val pinned = with(LocalDensity.current) { TABS.roundToPx() }
     val find = rememberSaveable(state.id, saver = Finder.Saver) { Finder() }
     LaunchedEffect(state.paragraphs) { find.search(state.paragraphs) }
     // Names appear on a recording with one voice once someone asks to give that voice a name.
@@ -202,7 +216,7 @@ fun DetailScreen(state: DetailState, playback: State<PlaybackState>, peaks: Byte
     LaunchedEffect(openAt, state.paragraphs.isNotEmpty()) {
         if (openAt != null && state.paragraphs.isNotEmpty()) {
             val at = state.paragraphs.indexOfLast { it.startMs <= openAt }.coerceAtLeast(0)
-            transcript.scrollToItem(at + HEADERS, -pinned * 2)
+            transcript.scrollToItem(at + HEADERS)
         }
     }
 
@@ -244,6 +258,17 @@ private val DetailState.voiceOfSolo: String? get() = if (solo) paragraphs.firstN
 internal const val HEADERS = 2
 internal val TABS = 57.dp
 
+/**
+ * The space the tabs take once they stick is padding of the list, so whatever a
+ * list is told to scroll to ends up right below them and never underneath. This
+ * lets the header start above that padding, where the page starts.
+ */
+private fun Modifier.aboveTabs() = layout { measurable, constraints ->
+    val header = measurable.measure(constraints)
+    val tabs = TABS.roundToPx()
+    layout(header.width, (header.height - tabs).coerceAtLeast(0)) { header.place(0, -tabs) }
+}
+
 @Composable
 private fun Header(state: DetailState, actions: DetailActions) {
     val c = Pocket.colors
@@ -256,7 +281,7 @@ private fun Header(state: DetailState, actions: DetailActions) {
             }
             Text(state.meta, style = Type.meta, color = c.quiet)
         }
-        TagLine(state.tags.filter { it.on }, actions::tag)
+        About(state, actions)
         if (state.conflicts > 0) {
             Notice(
                 "This was changed on your phone and on your Mac at the same time. Both versions are kept.",
@@ -267,15 +292,21 @@ private fun Header(state: DetailState, actions: DetailActions) {
     }
 }
 
+/** The language spoken and the tags: two quiet words to tap. */
 @Composable
-private fun TagLine(tags: List<Tag>, onClick: () -> Unit) {
+private fun About(state: DetailState, actions: DetailActions) {
     val c = Pocket.colors
-    Row(
-        Modifier.padding(start = Pocket.margin - 6.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Choose tags", onClick = onClick).heightIn(min = 48.dp).padding(start = 6.dp, end = 14.dp),
+    val tags = state.tags.filter { it.on }
+    @Composable fun word(text: String, icon: ImageVector, color: Color, label: String, onClick: () -> Unit) = Row(
+        Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick).heightIn(min = 48.dp).padding(start = 6.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Tag, null, Modifier.size(15.dp), tint = if (tags.isEmpty()) c.quiet else c.action)
-        Text(tags.joinToString(", ") { it.name }.ifEmpty { "Add tag" }, Modifier.padding(start = 7.dp), style = Type.meta, color = if (tags.isEmpty()) c.quiet else c.action)
+        Icon(icon, null, Modifier.size(15.dp), tint = color)
+        Text(text, Modifier.padding(start = 7.dp), style = Type.meta, color = color)
+    }
+    FlowRow(Modifier.padding(start = Pocket.margin - 6.dp, end = 8.dp)) {
+        word(state.spoken.ifEmpty { "Language" }, Icons.Language, c.quiet, "Change language", actions::chooseLanguage)
+        word(tags.joinToString(", ") { it.name }.ifEmpty { "Add tag" }, Icons.Tag, if (tags.isEmpty()) c.quiet else c.action, "Choose tags", actions::tag)
     }
 }
 
@@ -348,7 +379,6 @@ private fun Menu(state: DetailState, actions: DetailActions, onName: () -> Unit)
             entry(if (state.complete) "Transcribe again" else "Transcribe", action = actions::transcribe)
             if (state.paragraphs.isNotEmpty()) entry(if (state.voices.isEmpty()) "Tell speakers apart" else "Tell speakers apart again", action = actions::identifySpeakers)
             if (state.voiceOfSolo != null) entry("Name the speaker", action = onName)
-            entry("Language", detail = state.language, action = actions::chooseLanguage)
             entry(if (state.local) "Allow Claude for this one" else "Never send to Claude", action = { actions.setLocal(!state.local) })
             entry("Delete", c.danger, action = actions::delete)
         }
@@ -363,44 +393,42 @@ private fun Notes(state: DetailState, list: LazyListState, actions: DetailAction
     var writing by rememberSaveable(state.id) { mutableStateOf(false) }
     var adding by rememberSaveable(state.id) { mutableStateOf(false) }
     val suggested = state.summary?.actions.orEmpty()
-    LazyColumn(Modifier.fillMaxSize().imePadding(), list, PaddingValues(bottom = 32.dp)) {
-        item("header") { header() }
+    val edge = remember(list) { Edge(list, TABS) }
+    CompositionLocalProvider(LocalEdge provides edge) { LazyColumn(Modifier.fillMaxSize().imePadding().page(edge), list, PaddingValues(top = TABS, bottom = 32.dp)) {
+        item("header") { Box(Modifier.aboveTabs()) { header() } }
         stickyHeader("tabs") { tabs() }
         item("brief") { if (state.summary != null) Brief(state, state.summary, actions) else Invitation(state, actions) }
 
-        fun note() = item("note") {
+        item("note") {
             if (writing || state.note.isNotBlank()) {
-                Label("Your notes")
+                Label("Your notes", Modifier.fadesUnder(27.dp))
                 NoteField(state.id, state.note, focus = writing && state.note.isBlank(), actions::setNote) { writing = it }
             } else {
                 AddLink("Add a personal note") { writing = true }
             }
         }
-        // Until there is a brief, a note of one's own is the next best thing to have on top.
-        if (state.summary == null) note()
 
         if (state.tasks.isNotEmpty() || suggested.isNotEmpty()) {
             item("tasks title") {
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 8.dp), verticalAlignment = Alignment.Bottom) {
+                Row(Modifier.fadesUnder(27.dp).fillMaxWidth().heightIn(min = 48.dp).padding(end = 8.dp), verticalAlignment = Alignment.Bottom) {
                     Label("Action items", Modifier.weight(1f).alignByBaseline())
                     if (suggested.size > 1) QuietButton("Add all", { actions.take(suggested) }, Modifier.alignByBaseline())
                 }
             }
             itemsIndexed(state.tasks, { _, t -> t.id }) { _, t -> TaskRow(t, actions, { editing = t }, Modifier.animateItem()) }
             itemsIndexed(suggested, { _, e -> "suggested ${e.text}" }) { _, e -> SuggestedRow(e, actions, Modifier.animateItem()) }
-            item("add task") { AddTask(actions::add, Modifier.padding(horizontal = Pocket.margin)) }
+            item("add task") { AddTask(actions::add, Modifier.fadesUnder(12.dp).padding(horizontal = Pocket.margin)) }
         } else {
             item("add task") {
-                if (adding) AddTask(actions::add, Modifier.padding(horizontal = Pocket.margin), focus = true) else AddLink("Add a task") { adding = true }
+                if (adding) AddTask(actions::add, Modifier.fadesUnder(12.dp).padding(horizontal = Pocket.margin), focus = true) else AddLink("Add a task") { adding = true }
             }
         }
-        if (state.summary != null) note()
 
         if (state.marks.isNotEmpty()) {
-            item("marks title") { Label("Marked moments") }
-            itemsIndexed(state.marks, { _, m -> m.id }) { _, m -> MarkRow(m, actions, Modifier.animateItem()) }
+            item("marks title") { Label("Marked moments", Modifier.fadesUnder(27.dp)) }
+            itemsIndexed(state.marks, { _, m -> m.id }) { _, m -> MarkRow(m, actions, Modifier.animateItem().fadesUnder(12.dp)) }
         }
-    }
+    } }
     editing?.let { task ->
         org.pocketlibre.android.ui.common.Sheet({ editing = null }, "Task") {
             org.pocketlibre.android.ui.tasks.EditTask(task.text, { actions.edit(task.id, it); editing = null }, { actions.delete(task.id); editing = null })
@@ -418,7 +446,7 @@ private fun Label(text: String, modifier: Modifier = Modifier) = Text(
 private fun AddLink(text: String, onClick: () -> Unit) {
     val c = Pocket.colors
     Row(
-        Modifier.padding(top = 4.dp, start = Pocket.margin - 10.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(start = 10.dp, end = 16.dp),
+        Modifier.fadesUnder(16.dp).padding(top = 4.dp, start = Pocket.margin - 10.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(start = 10.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Plus, null, Modifier.size(18.dp), tint = c.quiet)
@@ -439,15 +467,18 @@ private fun Invitation(state: DetailState, actions: DetailActions) {
         return
     }
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = Pocket.margin).padding(top = 20.dp, bottom = 8.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).background(c.tint).padding(20.dp),
+        Modifier.fillMaxWidth().padding(horizontal = Pocket.margin).padding(top = 12.dp, bottom = 4.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).background(c.tint).padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 14.dp),
     ) {
         Text("Get the gist", Modifier.semantics { heading() }, style = Type.heading, color = c.ink)
         if (state.summarizing != null) {
             Writing(state.summarizing, actions, Modifier.padding(top = 4.dp))
         } else {
-            Text("A short brief and the things to do. You see what is sent before anything leaves this phone.", Modifier.padding(top = 6.dp, bottom = 18.dp), style = Type.body, color = c.ink)
-            org.pocketlibre.android.ui.common.PrimaryButton("Summarise with Claude", actions::summarize, Modifier.fillMaxWidth())
+            Text("A short brief and the things to do. You see what is sent before anything leaves this phone.", Modifier.padding(top = 4.dp, bottom = 12.dp, end = 8.dp), style = Type.body, color = c.ink)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                org.pocketlibre.android.ui.common.PrimaryButton("Summarise with Claude", actions::summarize, Modifier.weight(1f))
+                QuietButton("Ask", actions::ask)
+            }
         }
     }
     SummaryProblem(state, actions)
@@ -473,11 +504,16 @@ private fun SummaryProblem(state: DetailState, actions: DetailActions) {
 private fun Brief(state: DetailState, s: SummaryView, actions: DetailActions) {
     val c = Pocket.colors
     Column(Modifier.padding(top = 20.dp)) {
-        Text(s.recap, Modifier.padding(horizontal = Pocket.margin).semantics { contentDescription = "Summary. ${s.recap}" }, style = Type.brief, color = c.ink)
+        var recap by remember { mutableStateOf<TextLayoutResult?>(null) }
+        Text(
+            s.recap, Modifier.fadesUnder() { recap }.padding(horizontal = Pocket.margin).semantics { contentDescription = "Summary. ${s.recap}" },
+            style = Type.brief, color = c.ink, onTextLayout = { recap = it },
+        )
         if (s.points.isNotEmpty()) Spacer(Modifier.height(12.dp))
         s.points.forEach { p ->
+            var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
             Row(
-                Modifier.fillMaxWidth().then(if (p.timeMs == null) Modifier else Modifier.clickable(onClickLabel = "Listen", role = Role.Button) { actions.seek(p.timeMs, true) })
+                Modifier.fadesUnder(bottom = 7.dp) { layout }.fillMaxWidth().then(if (p.timeMs == null) Modifier else Modifier.clickable(onClickLabel = "Listen", role = Role.Button) { actions.seek(p.timeMs, true) })
                     .heightIn(min = 48.dp).padding(horizontal = Pocket.margin, vertical = 7.dp),
             ) {
                 Box(Modifier.padding(top = 9.dp, end = 14.dp).size(6.dp).background(if (p.open) c.amber else c.action, CircleShape))
@@ -490,7 +526,7 @@ private fun Brief(state: DetailState, s: SummaryView, actions: DetailActions) {
                         }
                         append(p.text)
                     },
-                    Modifier.weight(1f), style = Type.body, color = c.ink,
+                    Modifier.weight(1f), style = Type.body, color = c.ink, onTextLayout = { layout = it },
                 )
                 if (p.timeMs != null) Text(Clock.short(p.timeMs), Modifier.padding(start = 14.dp, top = 3.dp), style = Type.meta, color = c.action)
             }
@@ -499,9 +535,12 @@ private fun Brief(state: DetailState, s: SummaryView, actions: DetailActions) {
         if (state.summarizing != null) {
             Writing(state.summarizing, actions, Modifier.padding(start = Pocket.margin, end = 8.dp))
         } else {
-            Row(Modifier.fillMaxWidth().padding(start = Pocket.margin, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fadesUnder(14.dp).fillMaxWidth().padding(start = Pocket.margin, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (s.outdated) "By Claude, from an earlier transcript" else "By Claude", Modifier.weight(1f), style = Type.meta, color = if (s.outdated) c.amber else c.quiet)
-                if (!state.local) QuietButton("Write again", actions::summarize, color = c.quiet)
+                if (!state.local) {
+                    QuietButton("Ask", actions::ask)
+                    QuietButton("Write again", actions::summarize, color = c.quiet)
+                }
             }
         }
         Hairline(Modifier.padding(horizontal = Pocket.margin))
@@ -516,17 +555,18 @@ private fun SuggestedRow(e: SummaryEntry, actions: DetailActions, modifier: Modi
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = Pocket.margin), verticalAlignment = Alignment.Top) {
             Box(
-                Modifier.padding(top = 2.dp).size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
+                Modifier.padding(top = 2.dp).fadesUnder(8.dp).size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
                     haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                     actions.take(listOf(e))
                 }.semantics { contentDescription = "Add to tasks: ${e.text}" },
                 contentAlignment = Alignment.Center,
             ) { Box(Modifier.size(26.dp).background(c.tint, CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Plus, null, Modifier.size(18.dp), tint = c.action) } }
             Column(Modifier.weight(1f).heightIn(min = 52.dp).padding(start = 4.dp)) {
-                Text(e.text, Modifier.padding(top = 14.dp, bottom = 2.dp), style = Type.body, color = c.ink)
+                var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+                Text(e.text, Modifier.fadesUnder(bottom = 2.dp) { layout }.padding(top = 14.dp, bottom = 2.dp), style = Type.body, color = c.ink, onTextLayout = { layout = it })
                 Text(
                     "Suggested" + (e.timeMs?.let { " · Listen at ${Clock.short(it)}" } ?: ""),
-                    Modifier.then(if (e.timeMs == null) Modifier else Modifier.clickable(onClickLabel = "Listen") { actions.seek(e.timeMs, true) }).padding(top = 2.dp, bottom = 14.dp),
+                    Modifier.fadesUnder(1.dp).then(if (e.timeMs == null) Modifier else Modifier.clickable(onClickLabel = "Listen") { actions.seek(e.timeMs, true) }).padding(top = 2.dp, bottom = 14.dp),
                     style = Type.meta, color = c.quiet,
                 )
             }
@@ -560,15 +600,16 @@ private fun NoteField(id: String, note: String, focus: Boolean, onChange: (Strin
     // A change from the Mac shows up here, unless someone is typing.
     LaunchedEffect(note) { if (!focused && note != text) text = note }
     LaunchedEffect(Unit) { if (focus) requester.requestFocus() }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     BasicTextField(
         text, { text = it; onChange(it) },
-        Modifier.fillMaxWidth().padding(horizontal = Pocket.margin).heightIn(min = 48.dp).padding(vertical = 10.dp).focusRequester(requester)
+        Modifier.fadesUnder(bottom = 10.dp) { layout }.fillMaxWidth().padding(horizontal = Pocket.margin).heightIn(min = 48.dp).padding(vertical = 10.dp).focusRequester(requester)
             .onFocusChanged {
                 // Stays open while someone types, even with nothing written, and folds up again when left empty.
                 if (it.isFocused) onOpen(true) else if (focused && text.isBlank()) onOpen(false)
                 focused = it.isFocused
             }.semantics { contentDescription = "Your notes" },
-        textStyle = Type.body.copy(color = c.ink), cursorBrush = SolidColor(c.action), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
+        textStyle = Type.body.copy(color = c.ink), cursorBrush = SolidColor(c.action), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences), onTextLayout = { layout = it },
         decorationBox = { inner ->
             Box {
                 if (text.isEmpty()) Text("Write a note", style = Type.body, color = c.quiet)
@@ -580,6 +621,8 @@ private fun NoteField(id: String, note: String, focus: Boolean, onChange: (Strin
 
 // ---- Transcript ----
 
+private val BELOW_TEXT = 6.dp
+
 @Composable
 private fun Transcript(state: DetailState, list: LazyListState, position: () -> Long, playing: () -> Boolean, actions: DetailActions, find: Finder, labels: Boolean, header: @Composable () -> Unit, tabs: @Composable () -> Unit) {
     val c = Pocket.colors
@@ -590,36 +633,37 @@ private fun Transcript(state: DetailState, list: LazyListState, position: () -> 
     // Reading somewhere else takes the page out of the player's hands.
     LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) following = false } }
     val calm = Pocket.still
-    val pinned = with(LocalDensity.current) { TABS.roundToPx() }
     suspend fun show(index: Int) {
         // Before the first layout nothing counts as visible, and the page would jump for no reason.
         snapshotFlow { list.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
         val visible = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index + HEADERS }
         val height = list.layoutInfo.viewportEndOffset
-        if (visible != null && visible.offset >= pinned && visible.offset + visible.size <= height * 0.85f) return
-        if (calm) list.scrollToItem(index + HEADERS, -height / 4) else list.animateScrollToItem(index + HEADERS, -height / 4)
+        if (visible != null && visible.offset >= 0 && visible.offset + visible.size <= height * 0.85f) return
+        // To the very top: anything above it would be cut through by the tabs.
+        if (calm) list.scrollToItem(index + HEADERS) else list.animateScrollToItem(index + HEADERS)
     }
     LaunchedEffect(current, following) { if (following && playing() && current >= 0) show(current) }
 
     val layouts = remember { HashMap<Int, TextLayoutResult>() }
-    val gap = with(LocalDensity.current) { 28.dp.roundToPx() }
+    val edge = remember(list) { Edge(list, TABS) }
+    val below = with(LocalDensity.current) { BELOW_TEXT.roundToPx() }
     LaunchedEffect(find.current, find.jump) {
         val match = find.current ?: return@LaunchedEffect
         following = false
-        list.reveal(match, layouts, pinned + gap, calm)
+        list.reveal(match, layouts, below, calm)
     }
 
     Box(Modifier.imePadding()) {
-        LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 40.dp)) {
-            item("header") { header() }
+        CompositionLocalProvider(LocalEdge provides edge) { LazyColumn(Modifier.fillMaxSize().page(edge), list, PaddingValues(top = TABS, bottom = 40.dp)) {
+            item("header") { Box(Modifier.aboveTabs()) { header() } }
             stickyHeader("tabs") { tabs() }
             if (state.paragraphs.isEmpty()) item("empty") { NoTranscript(state, actions) }
             itemsIndexed(state.paragraphs, { _, p -> p.key }, { _, _ -> "p" }) { i, p ->
                 val now by remember(p) { derivedStateOf { if (current != i || !(playing() || position() > 0)) null else p.lines.lastOrNull { it.startMs <= position() + 60 }?.id } }
                 val found = if (find.open) find.matches.filter { it.paragraph == i } else emptyList()
-                ParagraphView(p, i, if (found.isEmpty()) now else null, labels, found, find.current, actions, { layouts[i] = it }) { following = true }
+                ParagraphView(p, i, if (found.isEmpty()) now else null, labels, state.local, found, find.current, actions, { layouts[i] = it }) { following = true }
             }
-        }
+        } }
         AnimatedVisibility(!following && !find.open && playing(), Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp), enter = fadeIn(), exit = fadeOut()) {
             Row(
                 Modifier.clip(CircleShape).background(c.ink).clickable(role = Role.Button) { following = true; scope.launch { if (current >= 0) show(current) } }.heightIn(min = 48.dp).padding(horizontal = 20.dp),
@@ -647,7 +691,7 @@ private fun NoTranscript(state: DetailState, actions: DetailActions) {
 
 @Composable
 private fun ParagraphView(
-    p: Paragraph, index: Int, now: String?, labels: Boolean, found: List<Match>, current: Match?, actions: DetailActions, onLayout: (TextLayoutResult) -> Unit, onJump: () -> Unit,
+    p: Paragraph, index: Int, now: String?, labels: Boolean, local: Boolean, found: List<Match>, current: Match?, actions: DetailActions, onLayout: (TextLayoutResult) -> Unit, onJump: () -> Unit,
 ) {
     val c = Pocket.colors
     val haptics = LocalHapticFeedback.current
@@ -664,7 +708,7 @@ private fun ParagraphView(
         }
     }
     fun lineAt(offset: Int) = p.lines[(starts.indexOfLast { it <= offset }).coerceIn(0, p.lines.lastIndex)]
-    Column(Modifier.fillMaxWidth().padding(start = Pocket.margin, end = Pocket.margin, top = if (labels && p.opensTurn && index > 0) 18.dp else 4.dp)) {
+    Column(Modifier.fadesUnder(8.dp, BELOW_TEXT) { layout }.fillMaxWidth().padding(start = Pocket.margin, end = Pocket.margin, top = if (labels && p.opensTurn && index > 0) 18.dp else 4.dp)) {
         if (labels && p.opensTurn) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (p.speakerId != null) {
@@ -684,24 +728,36 @@ private fun ParagraphView(
         }
         Text(
             text,
-            Modifier.fillMaxWidth().padding(bottom = 6.dp)
+            Modifier.fillMaxWidth().padding(bottom = BELOW_TEXT)
                 .pointerInput(p) {
                     detectTapGestures(
                         onLongPress = { at ->
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            layout?.let { actions.editLine(lineAt(it.getOffsetForPosition(at))) }
+                            layout?.let { actions.choose(lineAt(it.getOffsetForPosition(at))) }
                         },
                         onTap = { at -> layout?.let { onJump(); actions.seek(lineAt(it.getOffsetForPosition(at)).startMs, true) } },
                     )
                 }
                 .semantics {
                     onClick("Listen from here") { actions.seek(p.startMs, true); true }
-                    customActions = p.lines.map { l -> CustomAccessibilityAction("Correct: ${l.text.take(40)}") { actions.editLine(l); true } }
+                    // Six for each of ten lines would be endless to go through, so there each line has one that leads to the rest.
+                    customActions = p.lines.singleOrNull()?.let { l -> lineActions(l, local, actions, listen = false).map { (name, run) -> CustomAccessibilityAction(name) { run(); true } } }
+                        ?: p.lines.map { l -> CustomAccessibilityAction("Options for: ${l.text.take(40)}") { actions.choose(l); true } }
                 },
             style = Type.body, color = c.ink, onTextLayout = { layout = it; onLayout(it) },
         )
     }
 }
+
+/** What one can do with a line, for its sheet and for TalkBack. */
+internal fun lineActions(line: Line, local: Boolean, actions: DetailActions, listen: Boolean = true): List<Pair<String, () -> Unit>> = listOfNotNull(
+    if (listen) "Listen from here" to { actions.seek(line.startMs, true) } else null,
+    "Add to Tasks" to { actions.addTask(line) },
+    "Bookmark" to { actions.mark(line.startMs) },
+    "Copy" to { actions.copy(line) },
+    if (!local) "Ask Claude about this" to { actions.ask(line) } else null,
+    "Correct this line" to { actions.editLine(line) },
+)
 
 @Composable
 private fun TimeButton(p: Paragraph, actions: DetailActions, onJump: () -> Unit) = Box(

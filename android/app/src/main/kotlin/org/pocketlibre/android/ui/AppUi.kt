@@ -19,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,11 +85,13 @@ import org.pocketlibre.android.ui.detail.DetailModel
 import org.pocketlibre.android.ui.detail.DetailScreen
 import org.pocketlibre.android.ui.detail.ExportSheet
 import org.pocketlibre.android.ui.detail.Line
+import org.pocketlibre.android.ui.detail.LineChoices
 import org.pocketlibre.android.ui.detail.LineSheet
 import org.pocketlibre.android.ui.detail.Mark
 import org.pocketlibre.android.ui.detail.MarkSheet
 import org.pocketlibre.android.ui.detail.SummaryEntry
 import org.pocketlibre.android.ui.detail.VoiceSheet
+import org.pocketlibre.android.ui.detail.lineActions
 import org.pocketlibre.android.ui.library.LibraryActions
 import org.pocketlibre.android.ui.library.LibraryModel
 import org.pocketlibre.android.ui.library.LibraryScreen
@@ -163,6 +167,7 @@ fun AppUi(graph: Graph) {
     Column(Modifier.fillMaxSize().background(c.paper)) {
         Box(Modifier.weight(1f)) {
             val ms = if (Pocket.still) 0 else 190
+            val rise = with(LocalDensity.current) { 8.dp.roundToPx() }
             NavHost(
                 nav, start, Modifier.fillMaxSize(),
                 enterTransition = { fadeIn(tween(ms)) }, exitTransition = { fadeOut(tween(ms / 2)) }, popEnterTransition = { fadeIn(tween(ms)) }, popExitTransition = { fadeOut(tween(ms / 2)) },
@@ -170,10 +175,16 @@ fun AppUi(graph: Graph) {
                 composable("welcome") { Welcome(graph, nav) }
                 composable("library") { LibraryRoute(graph, nav) }
                 composable("tasks") { TasksRoute(graph, nav) }
-                composable("detail/{id}?at={at}", listOf(navArgument("at") { type = NavType.LongType; defaultValue = -1L })) { entry ->
+                composable(
+                    "detail/{id}?at={at}", listOf(navArgument("at") { type = NavType.LongType; defaultValue = -1L }),
+                    // Coming back only fades.
+                    enterTransition = { if (ms == 0) fadeIn(tween(0)) else fadeIn(tween(ms)) + slideInVertically(tween(ms)) { rise } }, popEnterTransition = { fadeIn(tween(ms)) },
+                ) { entry ->
                     DetailRoute(graph, nav, entry.arguments?.getString("id").orEmpty(), entry.arguments?.getLong("at")?.takeIf { it >= 0 })
                 }
-                composable("ask/{ids}") { AskRoute(graph, nav, it.arguments?.getString("ids").orEmpty().split(",")) }
+                composable("ask/{ids}?quote={quote}", listOf(navArgument("quote") { nullable = true })) {
+                    AskRoute(graph, nav, it.arguments?.getString("ids").orEmpty().split(","), it.arguments?.getString("quote"))
+                }
                 composable("search") { SearchRoute(graph, nav) }
                 composable("recorder") { RecorderRoute(graph, nav) }
                 composable("on-pocket") { OnPocketRoute(graph, nav) }
@@ -260,6 +271,7 @@ private fun LibraryRoute(graph: Graph, nav: NavHostController) {
         override fun select(id: String) = m.select(id)
         override fun clearSelection() = m.clearSelection()
         override fun show(tag: String?) = m.show(tag)
+        override fun showLanguage(code: String?) = m.showLanguage(code)
         override fun askSelected() { val ids = m.selected; m.clearSelection(); nav.to("ask/" + ids.sorted().joinToString(",")) }
         override fun deleteSelected() { deleting = m.selected }
         override fun search() = nav.to("search")
@@ -313,6 +325,7 @@ private fun DetailRoute(graph: Graph, nav: NavHostController, id: String, at: Lo
     LaunchedEffect(gone) { if (gone) nav.popBackStack() }
 
     var line by remember { mutableStateOf<Line?>(null) }
+    var held by remember { mutableStateOf<Line?>(null) }
     var voice by remember { mutableStateOf<String?>(null) }
     var mark by remember { mutableStateOf<Mark?>(null) }
     var tagging by remember { mutableStateOf(false) }
@@ -344,6 +357,14 @@ private fun DetailRoute(graph: Graph, nav: NavHostController, id: String, at: Lo
         override fun mark(ms: Long) { m.mark(ms) { mark = it } }
         override fun editMark(mark_: Mark) { mark = mark_ }
         override fun editLine(l: Line) { line = l }
+        override fun choose(l: Line) { held = l }
+        override fun addTask(line: Line) = m.addTask(line)
+        override fun copy(line: Line) {
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(state.title, line.text))
+            // Newer versions of Android say so themselves.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) graph.say("Copied")
+        }
+        override fun ask(line: Line) = nav.to("ask/$id?quote=" + Uri.encode(line.text))
         override fun editVoice(voiceId: String) { voice = voiceId }
         override fun tag() { tagging = true }
         override fun export() { exporting = true }
@@ -363,6 +384,9 @@ private fun DetailRoute(graph: Graph, nav: NavHostController, id: String, at: Lo
     }
     DetailScreen(state, playback, peaks, actions, at)
 
+    held?.let { l ->
+        Sheet({ held = null }, Clock.short(l.startMs)) { LineChoices(l, lineActions(l, state.local, actions).map { (name, run) -> name to { held = null; run() } }) }
+    }
     line?.let { l ->
         Sheet({ line = null }, "Correct this line") {
             LineSheet(l, state.voices, { m.seek(l.startMs, true) }) { text, v, fresh -> line = null; m.correct(l, text, v, fresh) }
@@ -408,7 +432,7 @@ private fun AgainSheet(onStart: () -> Unit, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun AskRoute(graph: Graph, nav: NavHostController, ids: List<String>) {
+private fun AskRoute(graph: Graph, nav: NavHostController, ids: List<String>, quote: String?) {
     val m = model { AskModel(graph, ids) }
     val state by m.state.collectAsStateWithLifecycle()
     val consent by m.consent.collectAsStateWithLifecycle()
@@ -421,7 +445,7 @@ private fun AskRoute(graph: Graph, nav: NavHostController, ids: List<String>) {
         override fun clear() = m.clear()
         override fun settings() = nav.to("claude")
         override fun open(cite: Cite) = nav.navigate(detail(cite.recordingId, cite.timeMs))
-    })
+    }, quote = quote)
     consent?.let { plan ->
         val kept = plan.kept.takeIf { it.isNotEmpty() }?.joinToString(", ", postfix = if (plan.kept.size == 1) " stays on this phone." else " stay on this phone.") { "“${it.title}”" }
         Sheet({ m.consent.value = null }, "Send this to Claude?") {

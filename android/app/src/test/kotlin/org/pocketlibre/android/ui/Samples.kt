@@ -48,6 +48,15 @@ object Samples {
         groups = library.groups.map { (day, rows) -> day to rows.filter { "House" in it.meta }.map { it.copy(meta = it.meta.replace(" · House", "")) } }.filter { it.second.isNotEmpty() },
         tags = on("house"),
     )
+    private val spoken = mapOf("1" to "English", "3" to "German", "4" to "English", "5" to "Italian", "7" to "English")
+    /** Conversations in three languages, each with its name on it. */
+    val mixed = library.copy(
+        groups = library.groups.map { (day, rows) -> day to rows.map { r -> spoken[r.id]?.let { l -> r.copy(meta = r.meta.split(" · ").let { (it.take(2) + l + it.drop(2)).joinToString(" · ") }) } ?: r } },
+        languages = listOf(Tag("de", "German"), Tag("it", "Italian"), Tag("en", "English")),
+    )
+    val german = library.copy(
+        groups = library.groups.map { (day, rows) -> day to rows.filter { it.id == "3" } }.filter { it.second.isNotEmpty() }, languages = mixed.languages.map { it.copy(on = it.id == "de") },
+    )
     val fetching = library.copy(activity = Activity("Fetching recording 2 of 3", 0.61f))
 
     private fun p(key: String, voice: Int, name: String, at: Long, vararg lines: String, opens: Boolean = true): Paragraph {
@@ -71,7 +80,7 @@ object Samples {
         id = "1", title = "Kitchen plans with Marta", meta = "22 December 2026, 14:32 · 32 min", durationMs = 1_931_000, positionMs = 52_000,
         note = "Fitting in the week of the 14th.\nBring the sample of the floor tile next time.",
         paragraphs = paragraphs, voices = voices, marks = listOf(Mark("m1", 48_000, "Price for the taps"), Mark("m2", 932_000, "")), tasks = tasks,
-        complete = true, language = "English", startOnNotes = true, tags = on("personal", "house"),
+        complete = true, spoken = "English", startOnNotes = true, tags = on("personal", "house"),
     )
     /** Someone thinking aloud on a walk. */
     val solo = DetailState(
@@ -82,7 +91,7 @@ object Samples {
             p("c", 0, "Speaker 1", 48_000, "The brother only needs one scene.", "He's in the kitchen, he makes coffee, and he doesn't ask. That says more than the whole argument did.", opens = false),
             p("d", 0, "Speaker 1", 81_000, "And call the archive on Monday about the photographs.", opens = false),
         ),
-        voices = listOf(Voice("v0", "Speaker 1", false, 0)), complete = true, language = "English", tags = on("book"),
+        voices = listOf(Voice("v0", "Speaker 1", false, 0)), complete = true, spoken = "English", tags = on("book"),
     )
     /** Paragraphs as long as they get, with the word looked for at the end of one far down. */
     val long = solo.copy(paragraphs = List(30) { i ->

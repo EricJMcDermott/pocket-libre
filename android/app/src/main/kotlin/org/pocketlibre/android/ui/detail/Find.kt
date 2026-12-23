@@ -148,20 +148,26 @@ fun FindBar(find: Finder) {
     }
 }
 
-/** Brings the line with [match] below the bar at the top, unless it can be read already. */
-internal suspend fun LazyListState.reveal(match: Match, layouts: Map<Int, TextLayoutResult>, top: Int, calm: Boolean) {
+/**
+ * Brings the line with [match] into the upper part of the page, unless it can be
+ * read already. The page always starts with a whole line, right below the bar.
+ * [below] is the space under a paragraph's text.
+ */
+internal suspend fun LazyListState.reveal(match: Match, layouts: Map<Int, TextLayoutResult>, below: Int, calm: Boolean) {
     val index = match.paragraph + HEADERS
     fun item() = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
     if (item() == null) {
-        if (calm) scrollToItem(index, -top) else animateScrollToItem(index, -top)
+        if (calm) scrollToItem(index) else animateScrollToItem(index)
         withFrameNanos { }
     }
     val item = item() ?: return
     val layout = layouts[match.paragraph] ?: return
     val line = layout.getLineForOffset(match.start.coerceAtMost(layout.layoutInput.text.length))
     // The text sits at the bottom of its item, below the name and time.
-    val y = item.offset + item.size - layout.size.height + layout.getLineTop(line)
-    if (y >= top && y <= layoutInfo.viewportEndOffset * 0.8f) return
-    val by = y - (top + (layoutInfo.viewportEndOffset - top) / 4)
+    val text = item.offset + item.size - below - layout.size.height
+    val y = text + layout.getLineTop(line)
+    if (y >= 0 && y <= layoutInfo.viewportEndOffset * 0.8f) return
+    val first = (0..line).first { layout.getLineTop(it) >= layout.getLineTop(line) - layoutInfo.viewportEndOffset / 4 }
+    val by = if (first == 0) item.offset.toFloat() else text + layout.getLineTop(first)
     if (calm) scrollBy(by) else animateScrollBy(by)
 }
