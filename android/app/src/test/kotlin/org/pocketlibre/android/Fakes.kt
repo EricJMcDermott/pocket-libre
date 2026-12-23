@@ -84,25 +84,38 @@ class SilentDecoder(private val durationMs: Long, private val fail: Boolean = fa
     }
 }
 
-/** Hears one sentence per call. [gate] holds it up before the given call. */
-class ScriptedEngine(private val spans: List<Span>, private val gateAt: Int = -1, private val gate: CompletableDeferred<Unit>? = null) : SpeechEngine {
+/** Hears one sentence per call. [gate] holds it up before the given call; a [stubborn] one doesn't let itself be stopped there. */
+class ScriptedEngine(private val spans: List<Span>, private val gateAt: Int = -1, private val gate: CompletableDeferred<Unit>? = null, private val stubborn: Boolean = false) : SpeechEngine {
     var calls = 0
-    var closed = false
+    @Volatile var closed = false
+    @Volatile private var inside = false
+    /** The model was freed under a call that still used it, or used after that. Fatal on a phone. */
+    @Volatile var misused = false
     @Volatile private var cancelled = false
     val waiting = CompletableDeferred<Unit>()
     override fun speech(pcm: FloatArray) = spans
     override fun languages(pcm: FloatArray) = mapOf("de" to 0.9f, "en" to 0.1f)
     override fun transcribe(pcm: FloatArray, language: String): ByteArray? {
-        val n = calls++
-        if (n == gateAt) {
-            waiting.complete(Unit)
-            while (!gate!!.isCompleted && !cancelled) Thread.sleep(5)
-            if (cancelled) return null
+        if (closed) misused = true
+        inside = true
+        try {
+            val n = calls++
+            if (n == gateAt) {
+                waiting.complete(Unit)
+                while (!gate!!.isCompleted && (stubborn || !cancelled)) Thread.sleep(5)
+            }
+            return if (cancelled) null else heard(pcm, language, n)
+        } finally {
+            inside = false
         }
+    }
+
+    private fun heard(pcm: FloatArray, language: String, n: Int): ByteArray {
         return native(language, Segment(200, pcm.size / 16L - 200, "$language sentence $n"))
     }
     override fun cancel() { cancelled = true }
-    override fun close() { closed = true }
+    override fun ready() { cancelled = false }
+    override fun close() { if (inside) misused = true; closed = true }
 }
 
 /** What the native bridge would return for [segments], with evenly spread word times. */

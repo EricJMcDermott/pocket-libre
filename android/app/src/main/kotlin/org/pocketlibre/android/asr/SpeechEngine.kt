@@ -12,11 +12,14 @@ interface SpeechEngine : Closeable {
     fun speech(pcm: FloatArray): List<Span>
     fun languages(pcm: FloatArray): Map<String, Float>
 
-    /** Records for `NativeTranscript`; null when cancelled. */
+    /** Records for `NativeTranscript`; null when cancelled or closed. */
     fun transcribe(pcm: FloatArray, language: String): ByteArray?
 
-    /** The one call that may come from another thread. */
+    /** Stops [transcribe], now and until [ready]. May come from another thread, and so may [close], which waits for what is still running. */
     fun cancel()
+
+    /** Takes back an earlier [cancel], for the next piece of work. */
+    fun ready()
 }
 
 /** A model bundled in the APK, or a file of the user's own. */
@@ -27,9 +30,6 @@ sealed interface ModelSource {
 
 class WhisperEngine private constructor(private val whisper: Long, private val vad: Long, private val threads: Int) : SpeechEngine {
     private val codes = WhisperNative.languageCodes().split(",")
-    private var closed = false
-    /** Cancelling comes from another thread, and must never reach a model that is being freed. */
-    private val gate = Any()
 
     override fun speech(pcm: FloatArray): List<Span> {
         val found = WhisperNative.detectSpeech(vad, pcm) ?: throw IOException("speech detection failed")
@@ -43,17 +43,13 @@ class WhisperEngine private constructor(private val whisper: Long, private val v
 
     override fun transcribe(pcm: FloatArray, language: String): ByteArray? = WhisperNative.transcribe(whisper, pcm, language, threads)
 
-    override fun cancel() {
-        synchronized(gate) { if (!closed) WhisperNative.cancel(whisper) }
-    }
+    // The native side keeps count of the calls in progress, so none of these can reach a model that is gone.
+    override fun cancel() = WhisperNative.cancel(whisper, true)
+    override fun ready() = WhisperNative.cancel(whisper, false)
 
     override fun close() {
-        synchronized(gate) {
-            if (closed) return
-            closed = true
-            WhisperNative.close(whisper)
-            WhisperNative.closeVad(vad)
-        }
+        WhisperNative.close(whisper)
+        WhisperNative.closeVad(vad)
     }
 
     companion object {

@@ -5,16 +5,19 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import org.pocketlibre.android.asr.AudioDecoder
 import org.pocketlibre.android.asr.SpeechEngine
 import org.pocketlibre.android.asr.Transcriber
@@ -58,8 +61,10 @@ class Processor(
     private val engines: EngineFactory,
     private val voices: VoiceSeparator,
     private val conditions: Conditions,
-    /** Asks for a foreground service so Android keeps the process while there is work. */
-    private val keepAlive: () -> Unit = {},
+    /** Asks for a foreground service so Android keeps the process while there is work. False when Android won't have it. */
+    private val keepAlive: () -> Boolean = { true },
+    /** Work was put off because it may not go on without that service. */
+    private val onHeld: () -> Unit = {},
     private val preferredLanguages: () -> List<String> = { listOf("de", "it", "en") },
     private val retryWaitMs: Long = 15_000,
 ) {
@@ -70,6 +75,8 @@ class Processor(
     private val working = MutableStateFlow<JobRow?>(null)
     val active: StateFlow<JobRow?> = working.asStateFlow()
     private val waveforms = Mutex()
+    /** Held by the loop until everything it started has ended and the model is closed, so there is never a second one. */
+    private val turn = Mutex()
 
     @Synchronized
     fun start() {
@@ -78,10 +85,34 @@ class Processor(
     }
 
     private suspend fun run() {
-        dao.requeueInterrupted()
+        val finished = turn.withLock {
+            try {
+                dao.requeueInterrupted()
+                dao.wake()
+                work()
+            } finally {
+                withContext(NonCancellable) {
+                    dao.requeueInterrupted()
+                    working.value = null
+                    releaseEngine()
+                }
+            }
+        }
+        val own = currentCoroutineContext().job
+        synchronized(this) { if (loop === own) loop = null }
+        // Something may have been queued while the engine was closing.
+        if (finished && dao.next() != null) start()
+    }
+
+    /** False when there is work left that may not be done now. */
+    private suspend fun work(): Boolean {
         while (true) {
-            val job = dao.next() ?: break
-            keepAlive()
+            val job = dao.next() ?: return true
+            if (!keepAlive()) {
+                dao.putOff(HELD)
+                onHeld()
+                return false
+            }
             val reason = conditions.reasonToWait(job.byUser)
             if (reason != null) {
                 val waiting = job.copy(state = JobRow.WAITING, stage = reason)
@@ -93,11 +124,6 @@ class Processor(
             }
             execute(job.copy(state = JobRow.RUNNING, attempts = job.attempts + 1, error = null))
         }
-        working.value = null
-        releaseEngine()
-        synchronized(this) { loop = null }
-        // Something may have been queued while the engine was closing.
-        if (dao.next() != null) start()
     }
 
     private suspend fun execute(job: JobRow) {
@@ -118,8 +144,13 @@ class Processor(
             }
         }
         synchronized(this) { current = job.id to work }
-        work.join()
-        synchronized(this) { current = null }
+        try {
+            work.join()
+        } finally {
+            // Stopped from outside: what is running still uses the model, so it has to end first.
+            if (!work.isCompleted) withContext(NonCancellable) { stopIfRunning(job.id) }
+            synchronized(this) { current = null }
+        }
         if (library.dao.recording(job.recordingId) == null) files.pcmFile(job.recordingId).delete()
     }
 
@@ -173,29 +204,39 @@ class Processor(
         val job = dao.job(jobId) ?: return
         dao.upsert(job.copy(state = JobRow.CANCELLED, stage = "", error = null))
         stopIfRunning(jobId)
+        // Something it was just saving may have put it back.
+        dao.job(jobId)?.let { dao.upsert(it.copy(state = JobRow.CANCELLED, stage = "", error = null)) }
         if (job.kind == JobRow.TRANSCRIBE && job.revision > 0) library.abandonTranscript(job.recordingId, job.revision)
         if (dao.listOf(job.recordingId).none { it.active }) files.pcmFile(job.recordingId).delete()
     }
 
-    /** Stops all work on a recording that is about to be deleted. */
-    suspend fun cancelAll(recordingId: String) = dao.listOf(recordingId).filter { it.active || it.state == JobRow.FAILED }.forEach { cancel(it.id) }
-
-    /** Android asks a long-running service to stop at some point; the work continues when the app is next opened. */
-    suspend fun pause() {
-        synchronized(this) { loop.also { loop = null } }?.cancelAndJoin()
-        synchronized(this) { current }?.let { (id, _) -> stopIfRunning(id) }
-        dao.requeueInterrupted()
-        working.value = null
-        releaseEngine()
+    /**
+     * Stops all work on a recording that is about to be deleted. Doesn't wait for
+     * a step that can't be interrupted: it finds nothing left to write to.
+     */
+    suspend fun cancelAll(recordingId: String) = dao.listOf(recordingId).filter { it.active || it.state == JobRow.FAILED }.forEach {
+        dao.upsert(it.copy(state = JobRow.CANCELLED, stage = "", error = null))
+        signal(it.id)
     }
 
-    private suspend fun stopIfRunning(jobId: String) {
-        val work = synchronized(this) { current?.takeIf { it.first == jobId }?.second } ?: return
+    /** Stops for now. The work continues when the app is next opened, or whenever [start] is called. */
+    suspend fun pause() { synchronized(this) { loop.also { loop = null } }?.cancelAndJoin() }
+
+    /** Android asks a long-running service to stop at some point, or doesn't let it run at all. */
+    suspend fun hold() {
+        pause()
+        dao.putOff(HELD)
+    }
+
+    private fun signal(jobId: String): Job? {
+        val work = synchronized(this) { current?.takeIf { it.first == jobId }?.second } ?: return null
         work.cancel()
         engine?.cancel()
-        // A step that can't be interrupted may take a while; it finds nothing left to write to.
-        withTimeoutOrNull(2_000) { work.join() }
+        return work
     }
+
+    /** Returns only when the job has really ended, however long its current step takes: until then it uses the model. */
+    private suspend fun stopIfRunning(jobId: String) { signal(jobId)?.join() }
 
     private fun releaseEngine() {
         engine?.close()
@@ -230,6 +271,9 @@ class Processor(
         }
         val source = pcm(recording, job)
         val speech = engine ?: engines.open().also { engine = it }
+        speech.ready()
+        // Stopped before that line, this job is cancelled already; after it, the engine knows.
+        currentCoroutineContext().ensureActive()
         val language = PcmFile(source).use { pcm ->
             Transcriber(speech, preferredLanguages()).run(
                 pcm, recording.language ?: prefs.settings.value.language,
@@ -308,6 +352,7 @@ class Processor(
     companion object {
         const val WRITING = "Writing down what was said"
         const val LISTENING = "Telling the voices apart"
+        const val HELD = "Goes on when you open the app"
         private const val TAG = "PocketLibre"
     }
 }

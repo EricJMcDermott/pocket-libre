@@ -71,6 +71,7 @@ object Words {
         Trouble.KEY_LOST -> Problem("This phone lost its key", "The key to your Pocket can't be read any more. To use it here again, disconnect it below and reset it.", null)
         Trouble.NO_SPACE -> Problem("This phone is full", "Free up some space, then fetch again. Nothing is lost: the recordings are still on your Pocket.", "Try again")
         Trouble.INTERRUPTED -> Problem("The connection broke off", "Nothing is lost: what's missing is still on your Pocket. Keep it close and try again.", "Try again")
+        Trouble.HELD -> Problem("Android stopped this", "Fetching isn't allowed while the app is in the background right now. The recordings are still on your Pocket.", "Try again")
         Trouble.HOTSPOT -> Problem("Fast transfer didn't work", "The recordings are still on your Pocket. Bluetooth takes longer, but usually gets through.", "Fetch over Bluetooth")
     }
 

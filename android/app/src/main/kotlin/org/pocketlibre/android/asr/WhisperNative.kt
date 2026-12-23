@@ -12,7 +12,7 @@ internal object WhisperNative {
     @JvmStatic external fun describe(): String
     @JvmStatic external fun open(assets: AssetManager?, name: String): Long
     @JvmStatic external fun close(handle: Long)
-    @JvmStatic external fun cancel(handle: Long)
+    @JvmStatic external fun cancel(handle: Long, on: Boolean)
     @JvmStatic external fun transcribe(handle: Long, pcm: FloatArray, language: String, threads: Int): ByteArray?
     @JvmStatic external fun languages(handle: Long, pcm: FloatArray, threads: Int): FloatArray?
     @JvmStatic external fun languageCodes(): String

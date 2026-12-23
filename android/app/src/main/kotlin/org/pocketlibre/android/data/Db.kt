@@ -111,6 +111,7 @@ interface JobDao {
     @Query("UPDATE job SET progress = :progress, stage = :stage WHERE id = :id") suspend fun progress(id: String, progress: Float, stage: String)
     @Query("UPDATE job SET state = 'queued' WHERE state = 'running'") suspend fun requeueInterrupted()
     @Query("UPDATE job SET state = 'queued' WHERE state = 'waiting'") suspend fun wake()
+    @Query("UPDATE job SET state = 'waiting', stage = :why WHERE state = 'queued'") suspend fun putOff(why: String)
     @Query("DELETE FROM job WHERE recordingId = :id") suspend fun deleteOf(id: String)
     @Query("DELETE FROM job WHERE recordingId = :id AND kind = :kind AND state IN ('done','failed','cancelled')") suspend fun clearFinished(id: String, kind: String)
 }

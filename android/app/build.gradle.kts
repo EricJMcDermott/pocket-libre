@@ -187,6 +187,7 @@ android {
                 it.systemProperty("fixtures.dir", rootDir.resolve("fixtures").path)
                 providers.gradleProperty("nativeTests").orNull?.let { v ->
                     it.systemProperty("native.tests", v)
+                    it.inputs.dir(layout.buildDirectory.dir("host-native"))
                     it.testLogging.showStandardStreams = true
                 }
                 providers.gradleProperty("speechDir").orNull?.let { v -> it.systemProperty("speech.dir", v) }

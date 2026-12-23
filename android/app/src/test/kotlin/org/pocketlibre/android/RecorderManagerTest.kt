@@ -1,5 +1,7 @@
 package org.pocketlibre.android
 
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -44,6 +46,8 @@ class RecorderManagerTest {
     private val links = mutableListOf<FakeRecorder>()
     private var obstacle: Obstacle? = null
     private var reachable = true
+    private var allowed = true
+    @Volatile private var keeps = 0
     private val arrived = mutableListOf<Recording>()
     private var onArrival: () -> Unit = {}
 
@@ -53,12 +57,13 @@ class RecorderManagerTest {
         override fun scan(): Flow<List<Found>> = flowOf(listOf(found))
         override suspend fun connect(address: String, whenever: Boolean): PocketLink {
             links.lastOrNull()?.let { key = it.boundKey ?: key }
+            if (!reachable && whenever) awaitCancellation()
             if (!reachable) throw PocketException("not there")
             return FakeRecorder(onIt, key).apply(tweak).also(links::add)
         }
         override fun wifi(): HostWifi = error("not used")
     }
-    private val manager = RecorderManager(b.scope, radio, b.library, b.files, b.importer, b.vault, { arrived += it; onArrival() }, { reports += it }, reconnectPauseMs = 5, makeClient = { l, s -> PocketClient(l, s, fast) })
+    private val manager = RecorderManager(b.scope, radio, b.library, b.files, b.importer, b.vault, { arrived += it; onArrival() }, { reports += it }, { keeps++; allowed }, reconnectPauseMs = 5, makeClient = { l, s -> PocketClient(l, s, fast) })
     private suspend fun settled() = eventually("idle") { !manager.state.value.busy }
     private fun sentKeys() = links.flatMap { l -> l.commands.filter { it.startsWith("SK&") } }.toSet()
 
@@ -219,6 +224,50 @@ class RecorderManagerTest {
         settled()
         assertEquals(2, manager.state.value.brought)
         assertEquals(2, b.dao.allRecordings().size)
+    }
+
+    @Test fun `without a foreground service nothing is fetched, and it says why`() = runBlocking {
+        manager.pair(found); settled()
+        val before = links.size
+        allowed = false
+        manager.sync(); settled()
+        assertEquals(Trouble.HELD, manager.state.value.trouble)
+        assertEquals("the recorder isn't even called", before, links.size)
+        allowed = true
+        manager.sync(); settled()
+        assertNull(manager.state.value.trouble)
+        assertEquals(before + 1, links.size)
+    }
+
+    @Test fun `when Android takes the service away, the fetch stops`() = runBlocking {
+        tweak = { dropAudioAfter = 4_000 }
+        manager.pair(found)
+        eventually("fetching") { manager.state.value.transfer != null }
+        manager.hold()
+        assertEquals(Phase.IDLE to Trouble.HELD, manager.state.value.let { it.phase to it.trouble })
+        eventually("hung up") { links.none { it.connected } }
+        manager.hold()
+        tweak = {}
+        manager.sync(); settled()
+        assertNull(manager.state.value.trouble)
+        manager.hold()
+        assertNull("nothing was going on", manager.state.value.trouble)
+    }
+
+    @Test fun `leaving the app again and again keeps the one watch that is running`() = runBlocking {
+        manager.pair(found); settled()
+        reachable = false
+        assertTrue(manager.watch())
+        eventually("watching") { manager.state.value.phase == Phase.WAITING }
+        val asked = keeps
+        repeat(5) { assertFalse(manager.watch()) }
+        delay(100)
+        assertEquals("not started again", asked, keeps)
+        assertEquals(Phase.WAITING, manager.state.value.phase)
+        manager.hold()
+        assertEquals("waiting is nothing to report", Phase.IDLE to null, manager.state.value.let { it.phase to it.trouble })
+        assertTrue("and can start again", manager.watch())
+        manager.cancel()
     }
 
     @Test fun `a transfer that stalls every time ends by itself`() = runBlocking {

@@ -26,6 +26,7 @@ class TranscriberTest {
         override fun speech(pcm: FloatArray) = List(6) { Span(it * 22_000L, it * 22_000L + 20_000) }
         override fun languages(pcm: FloatArray) = heard[minOf(looks++, heard.lastIndex)]
         override fun transcribe(pcm: FloatArray, language: String): ByteArray { written += language; return native(language, Segment(100, 19_000, "words in $language")) }
+        override fun ready() {}
         override fun cancel() {}
         override fun close() {}
     }

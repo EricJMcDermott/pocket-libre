@@ -12,7 +12,6 @@
 
 #include <jni.h>
 
-#include <atomic>
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -22,6 +21,7 @@
 #include <vector>
 
 #include "ggml-backend.h"
+#include "sessions.h"
 #include "whisper.h"
 
 #ifdef __ANDROID__
@@ -34,11 +34,10 @@
 
 namespace {
 
-struct Session {
-    whisper_context * ctx = nullptr;
-    std::atomic<bool> cancel{false};
-    std::atomic<int> progress{0};
-};
+Sessions<whisper_context> models;
+Sessions<whisper_vad_context> detectors;
+using Model = Sessions<whisper_context>::Call;
+using Detector = Sessions<whisper_vad_context>::Call;
 
 struct Source {
 #ifdef __ANDROID__
@@ -156,31 +155,26 @@ Java_org_pocketlibre_android_asr_WhisperNative_open(JNIEnv * env, jclass, jobjec
     whisper_context * ctx = whisper_init_with_params(&loader, params);
     source_close(&source);
     if (ctx == nullptr) return 0;
-    auto * session = new Session();
-    session->ctx = ctx;
-    return reinterpret_cast<jlong>(session);
+    return models.add(ctx);
 }
 
 JNIEXPORT void JNICALL
 Java_org_pocketlibre_android_asr_WhisperNative_close(JNIEnv *, jclass, jlong handle) {
-    auto * session = reinterpret_cast<Session *>(handle);
-    if (session == nullptr) return;
-    whisper_free(session->ctx);
-    delete session;
+    models.close(handle, whisper_free);
 }
 
 JNIEXPORT void JNICALL
-Java_org_pocketlibre_android_asr_WhisperNative_cancel(JNIEnv *, jclass, jlong handle) {
-    auto * session = reinterpret_cast<Session *>(handle);
-    if (session != nullptr) session->cancel = true;
+Java_org_pocketlibre_android_asr_WhisperNative_cancel(JNIEnv *, jclass, jlong handle, jboolean on) {
+    Model model(models.find(handle));
+    if (model) model->cancel = on;
 }
 
 JNIEXPORT jbyteArray JNICALL
 Java_org_pocketlibre_android_asr_WhisperNative_transcribe(
         JNIEnv * env, jclass, jlong handle, jfloatArray pcm, jstring language, jint threads) {
-    auto * session = reinterpret_cast<Session *>(handle);
-    if (session == nullptr) return nullptr;
-    session->cancel = false;
+    Model model(models.find(handle));
+    if (!model || model->stopped()) return nullptr;
+    whisper_context * ctx = model->object;
 
     const jsize n = env->GetArrayLength(pcm);
     std::vector<float> samples(static_cast<size_t>(n));
@@ -205,33 +199,35 @@ Java_org_pocketlibre_android_asr_WhisperNative_transcribe(
     params.suppress_nst = true;
     params.token_timestamps = true;
     params.greedy.best_of = 2;
-    params.abort_callback = [](void * user) { return static_cast<Session *>(user)->cancel.load(); };
-    params.abort_callback_user_data = session;
+    params.abort_callback = [](void * user) { return static_cast<Sessions<whisper_context>::Session *>(user)->stopped(); };
+    params.abort_callback_user_data = model.get();
 
-    const int rc = whisper_full(session->ctx, params, samples.data(), static_cast<int>(samples.size()));
-    if (session->cancel || rc != 0) {
-        if (!session->cancel) LOGW("whisper_full failed: %d", rc);
+    const int rc = whisper_full(ctx, params, samples.data(), static_cast<int>(samples.size()));
+    if (model->stopped()) return nullptr;
+    if (rc != 0) {
+        LOGW("whisper_full failed: %d", rc);
+        env->ThrowNew(env->FindClass("java/io/IOException"), "speech recognition failed");
         return nullptr;
     }
 
     std::string out;
     char line[128];
-    const char * detected = whisper_lang_str(whisper_full_lang_id(session->ctx));
+    const char * detected = whisper_lang_str(whisper_full_lang_id(ctx));
     out += "L\t";
     out += detected ? detected : "";
     out += "\n";
 
-    const whisper_token eot = whisper_token_eot(session->ctx);
-    const int n_segments = whisper_full_n_segments(session->ctx);
+    const whisper_token eot = whisper_token_eot(ctx);
+    const int n_segments = whisper_full_n_segments(ctx);
     for (int i = 0; i < n_segments; ++i) {
         std::vector<Word> words;
         double sum = 0;
         int counted = 0;
-        const int n_tokens = whisper_full_n_tokens(session->ctx, i);
+        const int n_tokens = whisper_full_n_tokens(ctx, i);
         for (int j = 0; j < n_tokens; ++j) {
-            const whisper_token_data data = whisper_full_get_token_data(session->ctx, i, j);
+            const whisper_token_data data = whisper_full_get_token_data(ctx, i, j);
             if (data.id >= eot) continue;  // timestamps and other special tokens
-            const char * text = whisper_full_get_token_text(session->ctx, i, j);
+            const char * text = whisper_full_get_token_text(ctx, i, j);
             if (text == nullptr || *text == 0) continue;
             sum += data.p;
             ++counted;
@@ -246,9 +242,9 @@ Java_org_pocketlibre_android_asr_WhisperNative_transcribe(
             }
         }
         snprintf(line, sizeof(line), "S\t%lld\t%lld\t%.4f\t%.4f\n",
-                 static_cast<long long>(whisper_full_get_segment_t0(session->ctx, i) * 10),
-                 static_cast<long long>(whisper_full_get_segment_t1(session->ctx, i) * 10),
-                 whisper_full_get_segment_no_speech_prob(session->ctx, i),
+                 static_cast<long long>(whisper_full_get_segment_t0(ctx, i) * 10),
+                 static_cast<long long>(whisper_full_get_segment_t1(ctx, i) * 10),
+                 whisper_full_get_segment_no_speech_prob(ctx, i),
                  counted ? sum / counted : 0.0);
         out += line;
         for (const Word & w : words) {
@@ -271,15 +267,16 @@ Java_org_pocketlibre_android_asr_WhisperNative_transcribe(
 // Language probabilities for up to 30 s of speech, in the order of languageCodes().
 JNIEXPORT jfloatArray JNICALL
 Java_org_pocketlibre_android_asr_WhisperNative_languages(JNIEnv * env, jclass, jlong handle, jfloatArray pcm, jint threads) {
-    auto * session = reinterpret_cast<Session *>(handle);
-    if (session == nullptr) return nullptr;
+    Model model(models.find(handle));
+    if (!model) return nullptr;
+    whisper_context * ctx = model->object;
     const jsize n = env->GetArrayLength(pcm);
     std::vector<float> samples(static_cast<size_t>(n));
     env->GetFloatArrayRegion(pcm, 0, n, samples.data());
     if (samples.size() < 17600) samples.resize(17600, 0.0f);
-    if (whisper_pcm_to_mel(session->ctx, samples.data(), static_cast<int>(samples.size()), threads) != 0) return nullptr;
+    if (whisper_pcm_to_mel(ctx, samples.data(), static_cast<int>(samples.size()), threads) != 0) return nullptr;
     std::vector<float> probs(static_cast<size_t>(whisper_lang_max_id() + 1), 0.0f);
-    if (whisper_lang_auto_detect(session->ctx, 0, threads, probs.data()) < 0) return nullptr;
+    if (whisper_lang_auto_detect(ctx, 0, threads, probs.data()) < 0) return nullptr;
     jfloatArray result = env->NewFloatArray(static_cast<jsize>(probs.size()));
     if (result != nullptr) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(probs.size()), probs.data());
     return result;
@@ -306,20 +303,21 @@ Java_org_pocketlibre_android_asr_WhisperNative_openVad(JNIEnv * env, jclass, job
     params.use_gpu = false;
     whisper_vad_context * vad = whisper_vad_init_with_params(&loader, params);
     source_close(&source);
-    return reinterpret_cast<jlong>(vad);
+    return vad == nullptr ? 0 : detectors.add(vad);
 }
 
 JNIEXPORT void JNICALL
 Java_org_pocketlibre_android_asr_WhisperNative_closeVad(JNIEnv *, jclass, jlong handle) {
-    if (handle != 0) whisper_vad_free(reinterpret_cast<whisper_vad_context *>(handle));
+    detectors.close(handle, whisper_vad_free);
 }
 
 // Speech in `pcm` as [start ms, end ms, start ms, end ms, ...]; null on failure.
 JNIEXPORT jintArray JNICALL
 Java_org_pocketlibre_android_asr_WhisperNative_detectSpeech(
         JNIEnv * env, jclass, jlong handle, jfloatArray pcm) {
-    auto * vad = reinterpret_cast<whisper_vad_context *>(handle);
-    if (vad == nullptr) return nullptr;
+    Detector detector(detectors.find(handle));
+    if (!detector) return nullptr;
+    whisper_vad_context * vad = detector->object;
     const jsize n = env->GetArrayLength(pcm);
     std::vector<float> samples(static_cast<size_t>(n));
     env->GetFloatArrayRegion(pcm, 0, n, samples.data());

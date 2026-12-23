@@ -30,6 +30,7 @@ import org.pocketlibre.android.jobs.TranscriptionService
 import org.pocketlibre.android.playback.MediaPlayback
 import org.pocketlibre.android.playback.Playback
 import org.pocketlibre.android.recorder.AndroidRadio
+import org.pocketlibre.android.recorder.Phase
 import org.pocketlibre.android.recorder.Radio
 import org.pocketlibre.android.recorder.RecorderManager
 import org.pocketlibre.android.recorder.Removed
@@ -56,7 +57,7 @@ class Graph(val context: Context, val radio: Radio = AndroidRadio(context)) {
     val importer = Importer(library, files)
     val ownModel = File(files.models, "own.bin")
 
-    val processor = Processor(
+    val processor: Processor = Processor(
         scope, library, files, prefs, MediaDecoder(),
         engines = {
             val own = prefs.settings.value.model == ModelChoice.OWN && ownModel.exists()
@@ -66,6 +67,7 @@ class Graph(val context: Context, val radio: Radio = AndroidRadio(context)) {
         voices = SherpaDiarizer(context.assets),
         conditions = PhoneConditions(context),
         keepAlive = { QuietService.start(context, TranscriptionService::class.java) },
+        onHeld = { sayHeld() },
     )
     val playback: Playback = MediaPlayback(context, scope, files, library)
     val recorder = RecorderManager(
@@ -81,6 +83,9 @@ class Graph(val context: Context, val radio: Radio = AndroidRadio(context)) {
     val events = MutableSharedFlow<Event>(extraBufferCapacity = 8)
 
     fun say(text: String, action: String? = null, run: suspend () -> Unit = {}) { events.tryEmit(Event.Message(text, action, run)) }
+
+    /** The recording's own line in the list says so as well, for whoever comes back later. */
+    fun sayHeld() = say("Android paused the transcription", "Go on") { processor.start() }
 
     private fun report(r: Removed) {
         val left = r.left.size
@@ -142,7 +147,7 @@ class Graph(val context: Context, val radio: Radio = AndroidRadio(context)) {
     fun leave() {
         desktop.stop()
         scope.launch {
-            if (prefs.settings.value.fetchInBackground && !recorder.state.value.busy && library.dao.recorder()?.confirmed == true) recorder.watch()
+            if (prefs.settings.value.fetchInBackground && recorder.state.value.phase == Phase.IDLE && library.dao.recorder()?.confirmed == true) recorder.watch()
         }
     }
 }

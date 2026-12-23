@@ -1,5 +1,6 @@
 package org.pocketlibre.android.recorder
 
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +55,9 @@ enum class Trouble {
     NO_SPACE,
     INTERRUPTED,
     HOTSPOT,
+
+    /** Android doesn't let the app go on in the background. */
+    HELD,
 }
 
 data class Transfer(val remote: RemoteRecording, val received: Long, val total: Long, val index: Int, val count: Int, val fast: Boolean)
@@ -106,10 +110,11 @@ class RecorderManager(
     private val vault: Vault,
     private val onArrived: suspend (Recording) -> Unit,
     private val onRemoved: (Removed) -> Unit = {},
-    private val keepAlive: () -> Unit = {},
+    /** False when Android won't let the work go on while the app isn't open. */
+    private val keepAlive: () -> Boolean = { true },
     private val reconnectPauseMs: Long = 2_000,
     private val makeClient: (org.pocketlibre.core.protocol.PocketLink, CoroutineScope) -> PocketClient = { link, s -> PocketClient(link, s) },
-    private val makeSession: (PocketClient, Int) -> WifiSession = { client, files -> WifiSession(client, radio.wifi(), files) },
+    private val makeSession: (PocketClient, Int) -> WifiSession = { client, files -> WifiSession(client, radio.wifi(), files, onNote = { Log.i("PocketLibre", it) }) },
 ) {
     private val dao = library.dao
     private val current = MutableStateFlow(RecorderState())
@@ -150,7 +155,11 @@ class RecorderManager(
                 lock.withLock {
                     working = visit
                     try {
-                        keepAlive()
+                        if (!keepAlive()) {
+                            // Only waiting: the next visit to the app starts it again.
+                            if (phase == Phase.WAITING) return@launch set { it.copy(phase = Phase.IDLE) }
+                            throw Failure(Trouble.HELD)
+                        }
                         work()
                         set { it.copy(phase = Phase.IDLE, transfer = null) }
                     } catch (e: CancellationException) {
@@ -192,13 +201,20 @@ class RecorderManager(
      * connection goes, so it does. That can take some seconds, and nobody has to
      * watch: the state is idle at once.
      */
-    fun cancel() {
+    fun cancel() = stop(null)
+
+    /** Android doesn't let this go on in the background, so it stops, and says why if it was more than waiting. */
+    fun hold() = synchronized(this) {
+        if (job?.isActive == true) stop(Trouble.HELD.takeIf { current.value.phase != Phase.WAITING })
+    }
+
+    private fun stop(why: Trouble?) {
         synchronized(this) {
             latest?.over = true
             job?.cancel()
-            current.update { it.copy(phase = Phase.IDLE, transfer = null, fellBack = false) }
+            current.update { it.copy(phase = Phase.IDLE, transfer = null, fellBack = false, trouble = why ?: it.trouble) }
         }
-        giveUp(null)
+        giveUp(why)
     }
 
     private suspend fun <T> connected(address: String, whenever: Boolean = false, block: suspend (PocketClient) -> T): T {
@@ -275,8 +291,10 @@ class RecorderManager(
     /** Counts across the connections of one sync. */
     private class Tally { var brought = 0 }
 
+    private val watching get() = synchronized(this) { job?.isActive == true && current.value.phase == Phase.WAITING }
+
     /** Waits for the recorder to come near, fetches what is new, and waits again. */
-    fun watch(pauseMs: Long = 600_000) = run(Phase.WAITING, byUser = false) {
+    fun watch(pauseMs: Long = 600_000): Boolean = !watching && run(Phase.WAITING, byUser = false) {
         while (true) {
             val row = dao.recorder() ?: return@run
             try {

@@ -23,11 +23,13 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.pocketlibre.android.CrashLog
+import org.pocketlibre.android.Graph
 import org.pocketlibre.android.MainActivity
 import org.pocketlibre.android.PocketApp
 import org.pocketlibre.android.R
 import org.pocketlibre.android.data.JobRow
 import org.pocketlibre.android.recorder.Phase
+import java.util.concurrent.ConcurrentHashMap
 
 /** Waits while the phone is hot, and leaves a low battery to its owner unless she asked for this herself. */
 class PhoneConditions(private val context: Context) : Conditions {
@@ -49,7 +51,8 @@ class PhoneConditions(private val context: Context) : Conditions {
  * Tells Android, and the person holding the phone, that something is going on.
  *
  * It does no work itself. Transfers and transcription run in the app's own
- * scope; this only keeps the process from being stopped half-way.
+ * scope; this only keeps the process from being stopped half-way. They must not
+ * go on without it, so whenever Android refuses the service, the work stops too.
  */
 abstract class QuietService : Service() {
     protected val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + CrashLog.handler)
@@ -57,6 +60,10 @@ abstract class QuietService : Service() {
     protected abstract val type: Int
     private var wake: PowerManager.WakeLock? = null
     private var lastStart = 0
+    protected val graph: Graph get() = (application as PocketApp).graph
+
+    /** Stops the work this service stands for, because Android doesn't let the service run. */
+    protected abstract fun refused()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -64,11 +71,16 @@ abstract class QuietService : Service() {
         lastStart = startId
         try {
             startForeground(notificationId, notification("Pochette", null), type)
+            live += javaClass
         } catch (e: Exception) {
-            // Not allowed from the background, or a permission is gone: the work goes on while the app lives.
-            Log.w("PocketLibre", "no foreground service", e)
-            stopSelf(startId)
-            return START_NOT_STICKY
+            // Not allowed from the background, a permission is gone, or its time for today is used up.
+            Log.w(TAG, "no foreground service", e)
+            // One that is shown already stays so.
+            if (javaClass !in live) {
+                refused()
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
         }
         if (wake == null) {
             wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PocketLibre:${javaClass.simpleName}")
@@ -92,7 +104,12 @@ abstract class QuietService : Service() {
      * it has shown its notification, which a plain `stopSelf` does whenever new
      * work arrives just as the old work ends.
      */
-    protected fun end(): Boolean = stopSelfResult(lastStart).also { if (it) stopForeground(STOP_FOREGROUND_REMOVE) }
+    protected fun end(): Boolean = stopSelfResult(lastStart).also { if (it) gone() }
+
+    protected fun gone() {
+        live -= javaClass
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
 
     protected fun notification(title: String, text: String?, progress: Float? = null): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -115,12 +132,18 @@ abstract class QuietService : Service() {
     protected fun show(n: Notification) = getSystemService(NotificationManager::class.java).notify(notificationId, n)
 
     override fun onDestroy() {
+        live -= javaClass
         scope.cancel()
         wake?.release()
         super.onDestroy()
     }
 
     companion object {
+        private const val TAG = "PocketLibre"
+
+        /** Those that are shown at the moment. */
+        private val live: MutableSet<Class<*>> = ConcurrentHashMap.newKeySet()
+
         fun channel(context: Context): String {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel("work", "Transfers and transcription", NotificationManager.IMPORTANCE_LOW).apply {
@@ -131,8 +154,13 @@ abstract class QuietService : Service() {
             return "work"
         }
 
-        fun start(context: Context, service: Class<out QuietService>) {
-            runCatching { context.startForegroundService(Intent(context, service)) }
+        /** False when Android refuses and the service isn't running from before. */
+        fun start(context: Context, service: Class<out QuietService>): Boolean = try {
+            context.startForegroundService(Intent(context, service))
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "no foreground service", e)
+            service in live
         }
     }
 }
@@ -146,7 +174,6 @@ class TranscriptionService : QuietService() {
     }
 
     override suspend fun watch() {
-        val graph = (application as PocketApp).graph
         hold(true)
         graph.processor.active.collect { job ->
             if (job == null) {
@@ -161,9 +188,12 @@ class TranscriptionService : QuietService() {
 
     /** Android 15 allows six hours a day; what is left continues when the app is next opened. */
     override fun onTimeout(startId: Int, fgsType: Int) {
-        val graph = (application as PocketApp).graph
-        graph.scope.launch { graph.processor.pause() }
-        if (!end()) stopForeground(STOP_FOREGROUND_REMOVE)
+        refused()
+        if (!end()) gone()
+    }
+
+    override fun refused() {
+        graph.scope.launch { graph.processor.hold(); graph.sayHeld() }
     }
 }
 
@@ -171,8 +201,9 @@ class RecorderService : QuietService() {
     override val notificationId = 12
     override val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
 
+    override fun refused() = graph.recorder.hold()
+
     override suspend fun watch() {
-        val graph = (application as PocketApp).graph
         combine(graph.recorder.state, graph.prefs.settings) { s, p -> s to p.fetchInBackground }.conflate().collect { (s, background) ->
             hold(s.busy)
             when {

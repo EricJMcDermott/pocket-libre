@@ -55,7 +55,7 @@ class RealSpeechTest {
         val r = b.recording(durationMs = (wav.length() - 44) / 32)
         wav.copyTo(b.files.audioFile(r), overwrite = true)
         val started = System.nanoTime()
-        Processor(b.scope, b.library, b.files, b.prefs, Wav, { WhisperEngine.open(null, libraries, ModelSource.Bundled(WhisperEngine.MODEL), Runtime.getRuntime().availableProcessors(), models) }, SherpaDiarizer(null, models), { null }).arrived(r)
+        Processor(b.scope, b.library, b.files, b.prefs, Wav, { WhisperEngine.open(null, libraries, ModelSource.Bundled(WhisperEngine.MODEL), root = models) }, SherpaDiarizer(null, models), { null }).arrived(r)
         eventually("done", 6 * 3_600_000) {
             val jobs = b.library.jobs.listOf(r.id)
             jobs.firstOrNull { it.state == "failed" }?.let { throw AssertionError("${it.kind}: ${it.error}") }
