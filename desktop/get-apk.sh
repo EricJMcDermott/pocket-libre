@@ -8,7 +8,7 @@ set -euo pipefail
 main() {
   local base="${POCKETLIBRE_APK_URL:-https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/cursor/android-apk-c675}"
   local target="${1:-$HOME/Downloads}/Pochette-Android.apk"
-  local work part expected found
+  local work part expected found version
   mkdir -p "$(dirname "$target")"
   work=$(mktemp -d "$(dirname "$target")/.pocket-libre.XXXXXX")
   # shellcheck disable=SC2064
@@ -16,6 +16,8 @@ main() {
 
   curl -fsSL "$base/parts.txt" -o "$work/parts.txt"
   curl -fsSL "$base/Pochette-Android.apk.sha256" -o "$work/sha256"
+  version=$(curl -fsSL "$base/version.txt")
+  echo "Pochette $version for Android"
   while read -r part; do
     [ -n "$part" ] || continue
     echo "Downloading $part"
@@ -30,7 +32,7 @@ main() {
   fi
   mv "$work/app" "$target"
   echo
-  echo "Done: $target"
+  echo "Done: $target (version $version)"
   echo "Copy it to the phone and open it there."
 }
 
