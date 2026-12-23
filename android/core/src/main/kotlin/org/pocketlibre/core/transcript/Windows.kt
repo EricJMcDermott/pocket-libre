@@ -67,6 +67,8 @@ object WindowPlanner {
 
 /** Joins two transcripts of overlapping audio without repeating or losing the words at the seam. */
 object BoundaryMerger {
+    private const val SAME_MOMENT_MS = 2_000L
+
     private fun norm(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
 
     /**
@@ -82,6 +84,8 @@ object BoundaryMerger {
         val middle = (overlapStart + overlapEnd) / 2
         var best = Triple(0, -1, -1) // length, index in left, index in right
         for (i in left.indices) for (j in right.indices) {
+            // The same words much earlier or later are the same words said again.
+            if (kotlin.math.abs(left[i].startMs - right[j].startMs) > SAME_MOMENT_MS) continue
             var n = 0
             while (i + n < left.size && j + n < right.size &&
                 norm(left[i + n].text).let { it.isNotEmpty() && it == norm(right[j + n].text) }
@@ -98,8 +102,15 @@ object BoundaryMerger {
             leftEnd = middle
             rightStart = middle + 1
         }
-        return cut(previous) { it.startMs <= leftEnd } to cut(next) { it.startMs >= rightStart }
+        val kept = cut(previous) { it.startMs <= leftEnd }
+        // Each window times the words at its edge a little differently, and what comes later must not start earlier.
+        val floor = kept.lastOrNull()?.let { it.words.lastOrNull()?.startMs ?: it.startMs } ?: 0
+        return kept to cut(next) { it.startMs >= rightStart }.map { it.notBefore(floor) }
     }
+
+    private fun Segment.notBefore(ms: Long) = if (startMs >= ms) this else copy(
+        startMs = ms, endMs = maxOf(endMs, ms), words = words.map { it.copy(startMs = maxOf(it.startMs, ms), endMs = maxOf(it.endMs, ms)) },
+    )
 
     private fun cut(segments: List<Segment>, keep: (Word) -> Boolean): List<Segment> = segments.mapNotNull { segment ->
         if (segment.words.isEmpty()) return@mapNotNull segment

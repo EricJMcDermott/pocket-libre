@@ -50,6 +50,23 @@ class TranscriptTest {
         assertEquals(all.map { it.text }.distinct(), all.map { it.text })
     }
 
+    @Test fun `times stay in order when two windows disagree about them`() {
+        fun s(vararg w: Triple<Long, Long, String>) = Segment(w.first().first, w.last().second, w.joinToString("") { it.third }.trim(), w.map { Word(it.first, it.second, it.third) })
+        val before = listOf(s(Triple(20_000, 25_600, " We should ask again.")), s(Triple(26_900, 27_300, " Right"), Triple(27_300, 27_900, " after"), Triple(27_900, 28_000, " lunch.")))
+        val after = listOf(s(Triple(25_900, 26_100, " Right"), Triple(26_100, 26_500, " after"), Triple(26_500, 26_800, " lunch.")), s(Triple(26_850, 27_500, " What"), Triple(27_500, 29_000, " now?")))
+        val (a, b) = BoundaryMerger.merge(before, after, 25_000, 28_000)
+        val all = a + b
+        assertEquals("We should ask again. Right after lunch. What now?", all.joinToString(" ") { it.text })
+        assertTrue(all.zipWithNext().all { (x, y) -> x.startMs <= y.startMs })
+        assertTrue(all.all { g -> g.startMs <= g.endMs && g.words.all { it.startMs in g.startMs..g.endMs } && g.words.zipWithNext().all { (x, y) -> x.startMs <= y.startMs } })
+    }
+
+    @Test fun `a phrase said again a moment later is not taken for the seam`() {
+        fun s(at: Long, text: String) = Segment(at, at + 1200, text, text.split(' ').mapIndexed { i, w -> Word(at + i * 400, at + i * 400 + 400, " $w") })
+        val (a, b) = BoundaryMerger.merge(listOf(s(24_700, "right after lunch"), s(26_200, "we said so")), listOf(s(26_200, "we said"), s(28_000, "right after lunch")), 25_000, 28_000)
+        assertEquals("right after lunch we said right after lunch", (a + b).joinToString(" ") { it.text }.replace(" so", ""))
+    }
+
     @Test fun `made-up text goes, real thanks stay`() {
         fun s(t: String, no: Float = 0f, c: Float = 0.9f) = Segment(0, 1000, t, noSpeech = no, confidence = c)
         val kept = HallucinationFilter.clean(listOf(
@@ -88,15 +105,17 @@ class TranscriptTest {
         assertTrue(SpeakerAssigner.assign(listOf(s), listOf(SpeakerTurn(0, 3000, 0), SpeakerTurn(0, 2900, 1))).single().overlap)
     }
 
-    @Test fun `voices are linked across stretches, never within one`() {
+    @Test fun `voices are linked across stretches, and within one only when they are the same`() {
         val r = Random(3)
         fun v(base: FloatArray) = FloatArray(16) { base[it] + r.nextFloat() * 0.1f }
         val p = FloatArray(16) { if (it < 8) 1f else 0f }; val q = FloatArray(16) { if (it < 8) 0f else 1f }
         val m = VoiceLinker.link(listOf(
             VoiceLinker.Voice(0, 0, v(p), 9000), VoiceLinker.Voice(0, 1, v(q), 9000),
-            VoiceLinker.Voice(1, 0, v(q), 9000), VoiceLinker.Voice(1, 1, v(p), 9000), VoiceLinker.Voice(1, 2, v(FloatArray(16) { i -> if (i < 11) 1f else 0f }), 900)))
+            VoiceLinker.Voice(1, 0, v(q), 9000), VoiceLinker.Voice(1, 1, v(p), 9000), VoiceLinker.Voice(1, 2, v(FloatArray(16) { i -> if (i in 4..11) 1f else 0f }), 900),
+            VoiceLinker.Voice(1, 3, v(p), 900)))
         assertEquals(m[0 to 0], m[1 to 1]); assertEquals(m[0 to 1], m[1 to 0])
-        assertNotEquals(m[1 to 1], m[1 to 2])
+        assertNotEquals(m[1 to 1], m[1 to 2]); assertNotEquals(m[1 to 0], m[1 to 2])
+        assertEquals("one voice that was split is whole again", m[1 to 1], m[1 to 3])
         assertEquals(listOf(0, 1), renumberBySpeakingOrder(listOf(SpeakerTurn(5, 6, 0), SpeakerTurn(0, 1, 7))).map { it.speaker })
     }
 

@@ -27,7 +27,7 @@ interface VoiceSeparator {
  *
  * Clustering cost grows with the square of the length, so long recordings are
  * done a stretch at a time, and voices are matched across stretches by how
- * they sound. Voice prints exist only in memory while this runs.
+ * they sound. That also puts back together one voice that was split in two. Voice prints exist only in memory while this runs.
  */
 class SherpaDiarizer(private val assets: AssetManager?, private val root: File? = null, private val threads: Int = WhisperEngine.threads()) : VoiceSeparator {
     private fun path(name: String) = root?.resolve(name)?.path ?: "models/$name"
@@ -59,7 +59,7 @@ class SherpaDiarizer(private val assets: AssetManager?, private val root: File? 
         } finally {
             diarizer.release()
         }
-        if (count == 1) return renumberBySpeakingOrder(all.single())
+        if (count == 1 && all.single().distinctBy { it.speaker }.size < 2) return renumberBySpeakingOrder(all.single())
         return renumberBySpeakingOrder(link(pcm, all, embedding))
     }
 
@@ -88,7 +88,7 @@ class SherpaDiarizer(private val assets: AssetManager?, private val root: File? 
         } finally {
             extractor.release()
         }
-        val ids = VoiceLinker.link(voices, LINK)
+        val ids = VoiceLinker.link(voices, LINK, SAME)
         var next = (ids.values.maxOrNull() ?: -1) + 1
         val extra = HashMap<Pair<Int, Int>, Int>()
         return stretches.flatMapIndexed { i, turns ->
@@ -103,5 +103,8 @@ class SherpaDiarizer(private val assets: AssetManager?, private val root: File? 
         // which nobody can undo by hand; one voice too many is merged in two taps.
         const val THRESHOLD = 0.65f
         const val LINK = 0.5f
+
+        // One voice split in two measured 0.79 to 0.97, different people at most 0.61.
+        const val SAME = 0.8f
     }
 }

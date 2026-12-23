@@ -83,7 +83,8 @@ object SpeakerAssigner {
 object VoiceLinker {
     data class Voice(val stretch: Int, val local: Int, val embedding: FloatArray, val speechMs: Long)
 
-    fun link(voices: List<Voice>, threshold: Float = 0.5f): Map<Pair<Int, Int>, Int> {
+    /** Two voices told apart inside one stretch are only merged when they are at least [same] alike. */
+    fun link(voices: List<Voice>, threshold: Float = 0.5f, same: Float = 0.8f): Map<Pair<Int, Int>, Int> {
         class Cluster(val members: MutableList<Voice>) {
             val stretches get() = members.map { it.stretch }.toSet()
             fun centroid(): FloatArray {
@@ -101,10 +102,9 @@ object VoiceLinker {
             var best: Triple<Int, Int, Float>? = null
             val centers = clusters.map { it.centroid() }
             for (i in clusters.indices) for (j in i + 1 until clusters.size) {
-                // Two voices told apart inside one stretch are never merged.
-                if (clusters[i].stretches.any { it in clusters[j].stretches }) continue
                 val s = dot(centers[i], centers[j])
-                if (s >= threshold && (best == null || s > best.third)) best = Triple(i, j, s)
+                val needed = if (clusters[i].stretches.any { it in clusters[j].stretches }) same else threshold
+                if (s >= needed && (best == null || s > best.third)) best = Triple(i, j, s)
             }
             val (i, j) = best ?: break
             clusters[i].members += clusters[j].members
