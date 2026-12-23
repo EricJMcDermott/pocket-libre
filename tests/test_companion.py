@@ -134,6 +134,13 @@ def test_nonsense_is_rejected_not_stored(store):
     assert store.cursor == 0
 
 
+def test_the_list_and_search_name_the_language(store):
+    one(store, op("title", "Gärtnerei"))
+    assert store.library()[0]["lang"] is None
+    one(store, op("meta", json.dumps({"startedAt": 1, "durationMs": 2, "lang": "de"})))
+    assert store.library()[0]["lang"] == "de" and store.search("gärt")[0]["lang"] == "de"
+
+
 def test_search_folds_case_and_matches_word_starts(store):
     one(store, op("title", "Gärtnerei"))
     one(store, op("text", "Die Hecke braucht Wasser", entity="segment", eid="g1"))

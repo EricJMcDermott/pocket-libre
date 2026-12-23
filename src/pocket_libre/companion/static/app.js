@@ -42,6 +42,11 @@ function clock(ms) {
   const s = Math.floor(ms / 1000), hours = Math.floor(s / 3600);
   return hours ? `${hours}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : `${Math.floor(s / 60)}:${pad(s % 60)}`;
 }
+// "de" is "German" here, as on the phone.
+const LANGUAGES = window.Intl && Intl.DisplayNames ? new Intl.DisplayNames(["en"], { type: "language" }) : null;
+function language(code) {
+  try { return code && LANGUAGES ? LANGUAGES.of(code) : code; } catch { return code; }
+}
 const time = (ms) => new Date(ms).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
 function day(ms) {
   const d = new Date(ms), today = new Date(), yesterday = new Date();
@@ -117,7 +122,7 @@ function renderList() {
     if (d !== last) { list.append(h("h2", {}, d)); last = d; }
     const hit = r.hits && (r.hits.find((x) => x.kind !== "recording") || r.hits[0]);
     list.append(h("button", { class: "row", "aria-current": view.page === "recording" && view.id === r.id ? "page" : null, onclick: () => open(r.id, hit && hit.kind === "segment" ? hit.id : null) },
-      h("b", {}, r.title), h("span", { class: "meta" }, `${time(r.startedAt)} · ${clock(r.durationMs)}`), h("span", {}, hit ? hit.text : r.excerpt)));
+      h("b", {}, r.title), h("span", { class: "meta" }, [time(r.startedAt), clock(r.durationMs), language(r.lang)].filter(Boolean).join(" · ")), h("span", {}, hit ? hit.text : r.excerpt)));
   }
   list.scrollTop = top;
   const p = $("phone"), here = phones.some((x) => x.here);
