@@ -1,4 +1,4 @@
-# Pochette for Android: the app file
+# Pochette 1.2.0 for Android: the app file
 
 GitHub takes no file over 100 MB, so the signed app is stored here in parts.
 On a Mac or Linux computer this downloads it, puts it together and checks it:
