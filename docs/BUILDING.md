@@ -81,12 +81,19 @@ The licence texts are in the app under **Settings, Open-source licences**.
 
 ## A note on speed
 
-`q5_0` is the smallest published file of this model.
-whisper.cpp has faster code for some other formats. On a server (see
-[TESTING.md](TESTING.md)), the published `q8_0` file (874 MB, 300 MB more) and a
-self-made `q5_K` file (same size as now) were about four times as fast. Whether
-a phone gains as much hasn't been measured. To find out, download
-`ggml-large-v3-turbo-q8_0.bin` from the address in `deps.properties` and add it
-under **Settings, Speech model, Add your own model**. If it turns out better,
-changing the bundled file takes an edit to `deps.properties` and to
-`WhisperEngine.MODEL`.
+`q5_0` is the smallest published file of this model. whisper.cpp has faster code
+for some other formats: on a server, a self-made `q5_K` file of the same size and
+the published `q8_0` file (874 MB) were about four times as fast, with about as
+many word errors (see [TESTING.md](TESTING.md#q5_k-or-q5_0)). Whether a phone
+gains as much hasn't been measured. To find out:
+
+1. Make the `q5_K` file with `android/scripts/make-model.sh`. It downloads
+   1.6 GB and checks that the result is the file that was tested. Or download
+   `ggml-large-v3-turbo-q8_0.bin` from the address in `deps.properties`.
+2. Copy it to the phone and add it under **Settings, Speech model, Add your own
+   model**.
+3. Transcribe the same recording with both.
+
+If it turns out better, changing the bundled file takes an edit to
+`deps.properties` and to `WhisperEngine.MODEL`. The build downloads only
+published files, so `q5_K` would first have to be stored somewhere.
