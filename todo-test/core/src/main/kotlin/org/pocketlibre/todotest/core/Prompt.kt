@@ -11,7 +11,7 @@ data class Example(val transcript: String, val answer: String)
 
 object Prompt {
     /** Goes up whenever the wording changes, so that results are never mixed by accident. */
-    const val VERSION = 2
+    const val VERSION = 3
     const val MOST_PER_PART = 12
     const val OPEN = "open"
     private const val LONGEST_TASK = 120
@@ -28,6 +28,12 @@ object Prompt {
         Language.GERMAN -> GERMAN
         Language.ITALIAN -> ITALIAN
         Language.ENGLISH -> ENGLISH
+    }
+
+    /** Every task the examples name, for noticing when a model repeats one instead of reading the transcript. */
+    val exampleTasks: Set<String> by lazy {
+        val task = Regex("""\{"task":"([^"]+)"""")
+        Language.entries.flatMapTo(HashSet()) { language -> examples(language).flatMap { example -> task.findAll(example.answer).map { it.groupValues[1] } } }
     }
 
     fun examples(language: Language): List<Example> = when (language) {
@@ -82,7 +88,7 @@ object Prompt {
 
     /** All three examples are the same conversation, so only the words differ. */
     private fun answer(vararg tasks: String) = listOf("s2" to "done", "s4" to "open", "s5" to "cancelled", "s6" to "open", "s7" to "idea").zip(tasks)
-        .joinToString(",", """{"todos":[""", "]}") { (at, task) -> """{"line":"${at.first}","task":"$task","status":"${at.second}"}""" }
+        .joinToString(",", """{"todos":[""", "]}") { (at, task) -> """{"task":"$task","line":"${at.first}","status":"${at.second}"}""" }
 
     private const val GERMAN = """Du findest Aufgaben in Mitschriften gesprochener Aufnahmen. Die Mitschrift kommt aus einer Spracherkennung und kann Fehler enthalten. Jede Zeile beginnt mit ihrer Nummer, zum Beispiel s12.
 Geh die Mitschrift von der ersten bis zur letzten Zeile durch und nenne jede Aufgabe, die jemand übernimmt oder um die jemand gebeten wird und zusagt. Gib jeder einen Status:
@@ -120,22 +126,23 @@ List each task only once. Many recordings contain no tasks, then the list is emp
                 put("maxItems", MOST_PER_PART)
                 putJsonObject("items") {
                     put("type", "object")
+                    // The task comes first: starting with a line number, LFM3 walks through the lines instead of looking for tasks.
                     putJsonObject("properties") {
-                        putJsonObject("line") {
-                            put("type", "string")
-                            putJsonArray("enum") { part.lines.forEach { add("s${it.number}") } }
-                        }
                         putJsonObject("task") {
                             put("type", "string")
                             put("minLength", 3)
                             put("maxLength", LONGEST_TASK)
+                        }
+                        putJsonObject("line") {
+                            put("type", "string")
+                            putJsonArray("enum") { part.lines.forEach { add("s${it.number}") } }
                         }
                         putJsonObject("status") {
                             put("type", "string")
                             putJsonArray("enum") { add(OPEN); add("done"); add("cancelled"); add("idea") }
                         }
                     }
-                    putJsonArray("required") { add("line"); add("task"); add("status") }
+                    putJsonArray("required") { add("task"); add("line"); add("status") }
                     put("additionalProperties", false)
                 }
             }

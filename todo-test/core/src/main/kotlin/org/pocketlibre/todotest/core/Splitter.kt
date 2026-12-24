@@ -31,8 +31,8 @@ class Splitter(private val tokens: Int = 1_500, private val overlap: Int = 3) {
     }
 
     companion object {
-        /** Characters per token measured with these three models on German, Italian and English speech, rounded down. */
-        private const val CHARACTERS_PER_TOKEN = 3.3
+        /** Measured with these three models: 2.9 to 3.1 for spoken German and English, Italian a little more. */
+        private const val CHARACTERS_PER_TOKEN = 3.0
 
         fun estimate(line: Line): Int = (Prompt.render(line).length / CHARACTERS_PER_TOKEN).toInt() + 2
     }

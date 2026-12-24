@@ -11,7 +11,7 @@ import kotlinx.serialization.json.contentOrNull
 data class Todo(val task: String, val line: Int)
 
 @Serializable
-enum class Fault { NOT_JSON, CUT_OFF, UNKNOWN_LINE, EMPTY_TASK }
+enum class Fault { NOT_JSON, CUT_OFF, UNKNOWN_LINE, EMPTY_TASK, COPIED_EXAMPLE }
 
 data class Answer(val todos: List<Todo>, val faults: List<Fault>)
 
@@ -42,10 +42,16 @@ object AnswerReader {
                 status != null && status != Prompt.OPEN -> Unit
                 line == null || line !in known -> faults += Fault.UNKNOWN_LINE
                 task.none { it.isLetter() } -> faults += Fault.EMPTY_TASK
+                task in Prompt.exampleTasks && !mentions(part, task) -> faults += Fault.COPIED_EXAMPLE
                 else -> todos += Todo(task, line)
             }
         }
         return Answer(todos, faults)
+    }
+
+    private fun mentions(part: Part, task: String): Boolean {
+        val said = part.lines.joinToString(" ") { it.text }.lowercase()
+        return task.lowercase().split(' ').any { it.length > 5 && it in said }
     }
 
     private fun balanced(text: String, start: Int): String? {

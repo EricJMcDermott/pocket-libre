@@ -27,6 +27,18 @@ class AnswerTest {
         assertEquals(listOf(Fault.UNKNOWN_LINE, Fault.EMPTY_TASK, Fault.UNKNOWN_LINE), answer.faults)
     }
 
+    @Test fun `only what is still open becomes a to-do`() {
+        val answer = read("""{"todos":[{"task":"A","line":"s10","status":"done"},{"task":"B","line":"s11","status":"cancelled"},{"task":"C","line":"s12","status":"idea"},{"task":"D","line":"s13","status":"open"}]}""")
+        assertEquals(Answer(listOf(Todo("D", 13)), emptyList()), answer)
+    }
+
+    @Test fun `a to-do copied from the examples is dropped unless the transcript speaks of it`() {
+        val raw = """{"todos":[{"task":"Write to the caretaker about the heating","line":"s10","status":"open"}]}"""
+        assertEquals(Answer(emptyList(), listOf(Fault.COPIED_EXAMPLE)), read(raw))
+        val heating = Part(0, listOf(Line(10, "I'll write to the caretaker, the heating is cold again.")), 0)
+        assertEquals(1, AnswerReader.read(raw, heating).todos.size)
+    }
+
     @Test fun `broken answers are faults`() {
         assertEquals(listOf(Fault.CUT_OFF), read("""{"todos":[{"line":"s10","ta""").faults)
         assertEquals(listOf(Fault.NOT_JSON), read("Es gibt keine Aufgaben.").faults)
@@ -44,7 +56,7 @@ class AnswerTest {
         assertEquals("s10 Zeile 10\ns11 Zeile 11", Prompt.user(part).lines().take(2).joinToString("\n"))
         assertEquals("s3 Eva: Gut.", Prompt.render(Line(3, "Gut.", "Eva")))
         for (language in Language.entries) for (example in Prompt.examples(language)) {
-            val shown = Part(0, example.transcript.lines().mapIndexed { i, _ -> Line(i + 1, "") }, 0)
+            val shown = Part(0, example.transcript.lines().mapIndexed { i, said -> Line(i + 1, said) }, 0)
             assertEquals(emptyList<Fault>(), AnswerReader.read(example.answer, shown).faults)
         }
     }
