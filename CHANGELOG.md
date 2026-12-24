@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Pochette, an Android app** (`android/`, version 1.2.0). It fetches
+  recordings from the Pocket over Bluetooth or the Pocket's own WiFi, plays
+  them, transcribes them on the phone with Whisper large-v3-turbo, tells
+  speakers apart, and keeps notes, tasks, marked moments and tags. Claude
+  summaries and questions are optional and use your own key. Recordings can be
+  deleted on the Pocket after the phone's copy has been checked. See
+  [docs/INSTALL.md](docs/INSTALL.md).
+- **A companion for the Mac** (`src/pocket_libre/companion/`,
+  `desktop/install.sh`) that shows and edits the same notes over the local
+  network, paired by QR code, with pinned TLS and no account.
+
 ### Fixed
 
 - **`delete --downloaded` kept recordings downloaded with the web UI.** The
