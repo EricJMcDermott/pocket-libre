@@ -68,7 +68,7 @@ class ReadingTest {
         assertEquals(lines, parts.flatMap { it.lines.drop(it.repeated) })
         assertEquals(0, parts[0].repeated)
         assertTrue(parts.drop(1).all { it.repeated == 3 })
-        assertTrue(parts.all { part -> part.lines.sumOf { Splitter.estimate(it) } <= 1_500 })
+        assertTrue(parts.all { part -> part.lines.sumOf { Splitter.estimate(it) } <= 700 })
     }
 
     @Test fun `a line longer than a part still moves on`() {

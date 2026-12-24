@@ -73,7 +73,7 @@ object Report {
         append(Models.of(score.model).name).append(", ").append(score.language.name.lowercase()).append(": ")
         append("right ").append(share(score.right, score.suggested)).append(", found ").append(share(score.found, score.truths))
         append(", empty kept ${score.emptyKept}/${score.empty}, ${score.unmarked} not fully marked")
-        score.paces.forEach { append("; ${it.chip}: ${it.medianPartMs / 1000.0} s per part (${it.parts}), load ${it.loadMs / 1000.0} s, peak ${it.peakMb} MB") }
+        score.paces.forEach { append("; ${it.chip}: ${it.fiveMinutesMs / 1000.0} s for five minutes of speech, ${it.medianPartMs / 1000.0} s per part (${it.parts}), load ${it.loadMs / 1000.0} s, peak ${it.peakMb} MB") }
         append("; failures ")
         append(score.failures.groupingBy { "${it.kind} on ${it.chip}" }.eachCount().entries.joinToString { "${it.key} ×${it.value}" }.ifEmpty { "none" })
         if (score.faults > 0) append("; ${score.faults} answers with a formal fault")

@@ -55,6 +55,14 @@ class MarksTest {
         assertEquals(0, Marks.wrong(book, "a", "a-0").transcript("t")!!.truths.size)
     }
 
+    @Test fun `time is counted per five minutes of speech, however many parts that takes`() {
+        val long = transcript("t").copy(lines = (1..40).map { Line(it, "x".repeat(100)) })
+        val run = run("a", "t", gemma).let { it.copy(totalParts = 2, parts = it.parts + it.parts) }
+        assertEquals(24_000, Scores.of(Book(listOf(long), listOf(run))).single().paces.single().fiveMinutesMs)
+        val short = Scores.of(Book(listOf(transcript("t")), listOf(run("a", "t", gemma)))).single().paces.single()
+        assertEquals("a very short one counts as one full part", 26_666, short.fiveMinutesMs)
+    }
+
     @Test fun `share found needs a checked transcript, and repeats don't add up`() {
         var book = Book(listOf(transcript("t")), listOf(run("a", "t", gemma, "Peter anrufen" to 9, "Den Peter anrufen" to 10)))
         assertEquals(1, Scores.of(book).single().unmarked)

@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -26,7 +26,9 @@ class Desk(file: File, scope: CoroutineScope) {
     init {
         books = MutableStateFlow(settle(read()))
         book = books.asStateFlow()
-        scope.launch(Dispatchers.IO) { books.drop(1).conflate().collect(::write) }
+        // Compared with what was read, not counted: a change can come before this has started to listen.
+        val known = books.value
+        scope.launch(Dispatchers.IO) { books.dropWhile { it === known }.conflate().collect(::write) }
     }
 
     fun change(edit: (Book) -> Book) = books.update(edit)

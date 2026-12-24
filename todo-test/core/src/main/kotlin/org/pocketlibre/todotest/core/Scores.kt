@@ -3,7 +3,11 @@ package org.pocketlibre.todotest.core
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class Pace(val chip: Chip, val parts: Int, val medianPartMs: Long, val slowestPartMs: Long, val loadMs: Long, val peakMb: Int, val lowestFreeMb: Int?, val hottest: Int)
+data class Pace(
+    val chip: Chip, val parts: Int,
+    /** Time for five minutes of speech. That is what the limit is about; how it is split into parts is our own affair. */
+    val fiveMinutesMs: Long, val medianPartMs: Long, val slowestPartMs: Long, val loadMs: Long, val peakMb: Int, val lowestFreeMb: Int?, val hottest: Int,
+)
 
 @Serializable
 data class Score(
@@ -32,6 +36,11 @@ object Scores {
     const val WANTED_FOUND = 0.5
     const val WANTED_SECONDS = 20
 
+    /** Characters somebody says in five minutes, counted in transcripts with times. */
+    private const val FIVE_MINUTES = 4_000
+    /** The instructions are read for every part, so a very short transcript would make a model look slower than it is. */
+    private const val ONE_PART = 1_800
+
     fun of(book: Book): List<Score> {
         val counted = book.transcripts.filterNot { it.practice }.associateBy { it.id }
         return book.runs.filter { it.transcript in counted && it.finished != null }
@@ -56,7 +65,7 @@ object Scores {
             truths = withTodos.sumOf { transcripts.getValue(it.transcript).truths.size },
             found = withTodos.sumOf(::distinctRight),
             empty = without.size, emptyKept = without.count { it.suggestions.isEmpty() },
-            paces = Chip.entries.mapNotNull { chip -> pace(chip, runs.filter { it.chip == chip && it.parts.isNotEmpty() }) },
+            paces = Chip.entries.mapNotNull { chip -> pace(chip, runs.filter { it.chip == chip && it.parts.isNotEmpty() }, transcripts) },
             failures = runs.flatMap { it.failures },
             faults = latest.sumOf { run -> run.parts.sumOf { it.faults.size } },
         )
@@ -64,11 +73,12 @@ object Scores {
 
     private fun distinctRight(run: Run) = run.suggestions.filter { it.verdict == Verdict.RIGHT }.distinctBy { it.truth }.size
 
-    private fun pace(chip: Chip, runs: List<Run>): Pace? {
+    private fun pace(chip: Chip, runs: List<Run>, transcripts: Map<String, Transcript>): Pace? {
         if (runs.isEmpty()) return null
         val times = runs.flatMap { it.parts }.map { it.milliseconds }.sorted()
+        val characters = runs.sumOf { run -> run.parts.size.toDouble() / run.totalParts * maxOf(transcripts.getValue(run.transcript).lines.sumOf { it.text.length }, ONE_PART) }
         return Pace(
-            chip, times.size, times[times.size / 2], times.last(), runs.mapNotNull { it.loadMilliseconds }.maxOrNull() ?: 0,
+            chip, times.size, (times.sum() / characters * FIVE_MINUTES).toLong(), times[times.size / 2], times.last(), runs.mapNotNull { it.loadMilliseconds }.maxOrNull() ?: 0,
             runs.maxOf { it.vitals.peakMb }, runs.mapNotNull { it.vitals.lowestFreeMb }.minOrNull(), runs.maxOf { it.vitals.hottest },
         )
     }

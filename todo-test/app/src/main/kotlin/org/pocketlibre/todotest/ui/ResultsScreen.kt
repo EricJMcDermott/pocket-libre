@@ -35,7 +35,7 @@ fun ResultsScreen(scores: List<Score>, onShare: (Boolean) -> Unit) = Column {
             "Nothing yet. Run a model on one of your own transcripts and mark its suggestions. Practice doesn't count.",
             Modifier.padding(horizontal = Pocket.margin, vertical = 20.dp), style = Type.body, color = Pocket.colors.ink,
         ) else Text(
-            "A check means good enough: ${(Scores.WANTED_RIGHT * 100).roundToInt()} % right, ${(Scores.WANTED_FOUND * 100).roundToInt()} % found, ${Scores.WANTED_SECONDS} s per part of about five minutes.",
+            "A check means good enough: ${(Scores.WANTED_RIGHT * 100).roundToInt()} % right, ${(Scores.WANTED_FOUND * 100).roundToInt()} % found, ${Scores.WANTED_SECONDS} s for five minutes of speech.",
             Modifier.padding(horizontal = Pocket.margin, vertical = 12.dp), style = Type.body, color = Pocket.colors.ink,
         )
         scores.groupBy { it.model }.forEach { (model, rows) ->
@@ -56,7 +56,7 @@ private fun ScoreBlock(score: Score) {
         FlowRow(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Figure(percent(score.shareRight), "right", "${score.right} of ${score.suggested}".takeIf { score.suggested > 0 }, score.shareRight?.let { it >= Scores.WANTED_RIGHT })
             Figure(percent(score.shareFound), "found", "${score.found} of ${score.truths}".takeIf { score.truths > 0 }, score.shareFound?.let { it >= Scores.WANTED_FOUND })
-            score.paces.forEach { Figure(Words.seconds(it.medianPartMs), "per part, ${it.chip}", null, it.medianPartMs <= Scores.WANTED_SECONDS * 1000) }
+            score.paces.forEach { Figure(Words.seconds(it.fiveMinutesMs), "for five min, ${it.chip}", null, it.fiveMinutesMs <= Scores.WANTED_SECONDS * 1000) }
         }
         val more = listOfNotNull(
             "Empty transcripts left empty: ${score.emptyKept} of ${score.empty}".takeIf { score.empty > 0 },

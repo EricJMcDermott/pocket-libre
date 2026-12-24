@@ -53,6 +53,12 @@ class StorageTest {
         assertTrue(again.runs.single().stopped)
     }
 
+    @Test fun `a change made right after opening is saved too`() = repeat(300) { round ->
+        val file = File(folder.root, "$round.json")
+        Desk(file, CoroutineScope(Job() + Dispatchers.Default)).change { Book(gpuFailed = setOf("m$round")) }
+        waitFor { file.exists() && "m$round" in file.readText() }
+    }
+
     @Test fun `an unreadable file is put aside instead of being lost`() {
         val file = File(folder.root, "book.json").apply { writeText("{broken") }
         assertEquals(Book(), Desk(file, CoroutineScope(Job())).book.value)

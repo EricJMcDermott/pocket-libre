@@ -21,7 +21,7 @@ import java.io.ByteArrayInputStream
 
 /** The way Eric will really take: Pochette hands over a text file, and the whole app opens with it. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w412dp-h915dp-420dpi")
+@Config(application = App::class, sdk = [36], qualifiers = "w412dp-h915dp-420dpi")
 class ShareTest {
     @get:Rule val compose = createEmptyComposeRule()
     private val app get() = ApplicationProvider.getApplicationContext<App>()
