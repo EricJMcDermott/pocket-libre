@@ -1,0 +1,51 @@
+package org.pocketlibre.todotest.core
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AnswerTest {
+    private val part = Part(0, (10..14).map { Line(it, "Zeile $it") }, 0)
+    private fun read(raw: String) = AnswerReader.read(raw, part)
+
+    @Test fun `a clean answer`() = assertEquals(Answer(listOf(Todo("Anna anrufen", 12)), emptyList()), read("""{"todos":[{"line":"s12","task":"Anna anrufen"}]}"""))
+
+    @Test fun `an empty list is an answer, not a fault`() = assertEquals(Answer(emptyList(), emptyList()), read("""{"todos":[]}"""))
+
+    @Test fun `stray thoughts and fences around it do no harm`() {
+        val wanted = listOf(Todo("Say \"hi\" to {Bo}", 11))
+        val body = """{"todos":[{"line":"s11","task":"Say \"hi\" to {Bo}"}]}"""
+        assertEquals(wanted, read("</think>\n```json\n$body\n```").todos)
+        assertEquals(wanted, read("<think>{\"todos\":[1]}</think>$body").todos)
+    }
+
+    @Test fun `made-up lines and empty tasks are dropped and reported`() {
+        val answer = read("""{"todos":[{"line":"s99","task":"A"},{"line":"s10","task":" - "},{"line":13,"task":"B"},{"task":"C"}]}""")
+        assertEquals(listOf(Todo("B", 13)), answer.todos)
+        assertEquals(listOf(Fault.UNKNOWN_LINE, Fault.EMPTY_TASK, Fault.UNKNOWN_LINE), answer.faults)
+    }
+
+    @Test fun `broken answers are faults`() {
+        assertEquals(listOf(Fault.CUT_OFF), read("""{"todos":[{"line":"s10","ta""").faults)
+        assertEquals(listOf(Fault.NOT_JSON), read("Es gibt keine Aufgaben.").faults)
+        assertEquals(listOf(Fault.NOT_JSON), read("""{"tasks":[]}""").faults)
+    }
+
+    @Test fun `the overlap does not double a to-do, but two on one line stay two`() {
+        val merged = Merger.merge(listOf(Todo("Frau Keller das Angebot schicken", 40), Todo("Angebot an Frau Keller schicken", 41), Todo("Peter anrufen", 41), Todo("Angebot an Frau Keller schicken", 90)))
+        assertEquals(listOf(40, 41, 90), merged.map { it.line })
+    }
+
+    @Test fun `prompt and schema only know the lines that were shown`() {
+        val schema = Json.parseToJsonElement(Prompt.schema(part)).jsonObject.toString()
+        assertTrue("\"s10\",\"s11\",\"s12\",\"s13\",\"s14\"" in schema)
+        assertEquals("s10 Zeile 10\ns11 Zeile 11", Prompt.user(part).lines().take(2).joinToString("\n"))
+        assertEquals("s3 Eva: Gut.", Prompt.render(Line(3, "Gut.", "Eva")))
+        for (language in Language.entries) for (example in Prompt.examples(language)) {
+            val shown = Part(0, example.transcript.lines().mapIndexed { i, _ -> Line(i + 1, "") }, 0)
+            assertEquals(emptyList<Fault>(), AnswerReader.read(example.answer, shown).faults)
+        }
+    }
+}
