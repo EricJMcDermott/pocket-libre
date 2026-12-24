@@ -1,0 +1,12 @@
+s1 | Speaker 1 | Buonasera a tutti, stasera parliamo di come si faceva il sale nelle vecchie saline.
+s2 | Speaker 1 | L'acqua del mare entrava in grandi vasche basse, e il sole faceva quasi tutto il lavoro.
+s3 | Speaker 1 | Gli operai dovevano aprire le chiuse all'alba e chiuderle prima di mezzogiorno.
+s4 | Speaker 1 | Domanda dal pubblico: ma quanto guadagnavano?
+s5 | Speaker 1 | Poco, molto poco. Spesso li pagavano direttamente in sale, che poi vendevano al mercato.
+s6 | Speaker 1 | Mio zio ci ha lavorato fino al sessantadue, poi hanno chiuso e lui è andato in fabbrica.
+s7 | Speaker 1 | Se oggi qualcuno volesse riaprirle, servirebbero milioni, e non credo che succederà.
+s8 | Speaker 1 | Nel museo hanno restaurato uno dei mulini, è stato inaugurato a maggio.
+s9 | Speaker 1 | Domanda dal pubblico: il sale si deve lavare?
+s10 | Speaker 1 | Certo, bisogna sempre lavarlo, almeno due volte, altrimenti resta amaro.
+s11 | Speaker 1 | Qualcuno una volta mi ha chiesto se avrei scritto un libro. Eh, magari, in un'altra vita.
+s12 | Speaker 1 | Bene, si è fatto tardi. Vi ringrazio molto per l'attenzione, è stato un piacere.

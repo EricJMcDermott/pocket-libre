@@ -1,0 +1,35 @@
+{
+ "todos": [
+  {
+   "task": "send the tile order to the supplier by Wednesday",
+   "lines": [
+    "s3"
+   ]
+  },
+  {
+   "task": "bring Mrs Ferri the two wood samples on Thursday",
+   "lines": [
+    "s4"
+   ]
+  },
+  {
+   "task": "write to Matteo tonight that his holiday is fine",
+   "lines": [
+    "s6"
+   ]
+  },
+  {
+   "task": "open up for the plumber on Monday at eight",
+   "lines": [
+    "s9"
+   ]
+  },
+  {
+   "task": "renew the insurance of the warehouse by the end of the month",
+   "lines": [
+    "s13"
+   ]
+  }
+ ],
+ "optional": []
+}

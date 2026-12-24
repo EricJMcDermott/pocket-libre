@@ -1,0 +1,12 @@
+s1 | Speaker 1 | Also, meine Oma hat immer erzählt, wie das nach dem Krieg war in dem kleinen Dorf.
+s2 | Speaker 1 | Die hatten eine einzige Nähmaschine, und die ging reihum, jede Woche eine andere Familie.
+s3 | Speaker 1 | Und wenn du dran warst, dann musstest du nähen, was das Zeug hielt, Hosen, Hemden, alles.
+s4 | Speaker 1 | Mein Opa musste derweil Holz holen, aus dem Wald, mit einem Handwagen.
+s5 | Speaker 1 | Der hat dann immer gesagt, morgen repariere ich das Rad, und repariert hat er es nie.
+s6 | Speaker 1 | Sie haben dann achtundfünfzig gebaut, das Haus steht heute noch, da wohnt jetzt mein Cousin.
+s7 | Speaker 1 | Das Dach hat er letztes Jahr neu machen lassen, das war richtig teuer.
+s8 | Speaker 1 | Ich hätte da ja auch gern gewohnt, wenn ich ehrlich bin. Aber gut, das hat sich nicht ergeben.
+s9 | Speaker 1 | Man sollte solche Geschichten eigentlich alle aufschreiben, bevor sie weg sind.
+s10 | Speaker 1 | Na ja. Jedenfalls, die Nähmaschine, die steht jetzt im Heimatmuseum, mit einem Schild dran.
+s11 | Speaker 1 | Und jedes Mal, wenn ich da vorbeikomme, muss ich lachen.
+s12 | Speaker 1 | So, das war die Geschichte von der Nähmaschine.

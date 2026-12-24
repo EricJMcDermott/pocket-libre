@@ -1,0 +1,17 @@
+s1 | Joe | So how was the new job, first week?
+s2 | Mia | Good, actually. Tiring. I've met about fifty people and remember two names.
+s3 | Joe | Ha. Did they give you a laptop in the end?
+s4 | Mia | Yeah, it came on Wednesday. And I got my badge sorted as well.
+s5 | Joe | Nice. I had to wait three weeks for mine.
+s6 | Mia | My boss is funny, she makes everybody stand up in meetings so they stay short.
+s7 | Joe | I should do that with my kids.
+s8 | Mia | You really should. How are they?
+s9 | Joe | Loud. Ella was going to do ballet, but she's gone off it, so we cancelled that.
+s10 | Mia | Fair enough. I hated ballet.
+s11 | Joe | Did you see the match?
+s12 | Mia | No, don't tell me! Oh, I don't even care, tell me.
+s13 | Joe | Two all. We'd have won if they had brought on the young one earlier.
+s14 | Mia | You'd make a great manager.
+s15 | Joe | I'd be sacked in a week. Anyway, this is me, my stop.
+s16 | Mia | See you around, Joe.
+s17 | Joe | See you.

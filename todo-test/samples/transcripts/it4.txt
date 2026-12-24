@@ -1,0 +1,15 @@
+s1 | Speaker 1 | Allora, nota per me, sono in macchina, quindi parlo a braccio.
+s2 | Speaker 1 | La riunione con i Ferri è andata bene, direi, alla fine il preventivo l'hanno firmato lì sul posto.
+s3 | Speaker 1 | Quindi adesso devo mandare l'ordine delle piastrelle al fornitore, e questo entro mercoledì, se no i tempi saltano.
+s4 | Speaker 1 | Poi, ehm, la signora Ferri vuole vedere due campioni di legno per la mensola, il rovere e il castagno. Glieli porto giovedì in cantiere.
+s5 | Speaker 1 | Il lavandino invece no, quello lo tengono, all'inizio volevano cambiarlo ma costa troppo.
+s6 | Speaker 1 | Ah, e Matteo. Matteo mi ha chiesto le ferie dal dieci al venti. Gli devo ancora rispondere, stasera gli scrivo che va bene.
+s7 | Speaker 1 | Il furgone è passato alla revisione ieri, tutto a posto, per fortuna.
+s8 | Speaker 1 | Che traffico, mamma mia, guarda questo.
+s9 | Speaker 1 | Dunque, cos'altro. L'idraulico ha detto che viene lunedì alle otto, quindi lì devo aprire io, perché le chiavi le ho solo io.
+s10 | Speaker 1 | Se un giorno trovo un magazzino più grande, giuro, cambio vita.
+s11 | Speaker 1 | Per il cantiere di via Mazzini avevo in mente di chiedere un altro ponteggio, ma a pensarci bene non serve, lasciamo stare.
+s12 | Speaker 1 | La fattura di novembre al commercialista gliel'ho mandata stamattina.
+s13 | Speaker 1 | Ecco, una cosa importante, l'assicurazione del capannone scade a fine mese. La devo rinnovare.
+s14 | Speaker 1 | E niente, comunque nel nostro lavoro bisognerebbe sempre farsi pagare metà prima, me lo diceva anche mio padre.
+s15 | Speaker 1 | Basta, sono arrivato. Fine.

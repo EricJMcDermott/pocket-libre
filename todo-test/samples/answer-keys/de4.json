@@ -1,0 +1,47 @@
+{
+ "todos": [
+  {
+   "task": "pick the parents up at the station on Saturday at 10:50",
+   "lines": [
+    "s4",
+    "s5"
+   ]
+  },
+  {
+   "task": "call the paediatrician tomorrow at eight about the vaccination",
+   "lines": [
+    "s10",
+    "s11",
+    "s13"
+   ]
+  },
+  {
+   "task": "send Lena the photos from the lake tonight",
+   "lines": [
+    "s17",
+    "s18",
+    "s19",
+    "s20"
+   ]
+  },
+  {
+   "task": "order the photo book for grandma by Sunday",
+   "lines": [
+    "s21"
+   ]
+  },
+  {
+   "task": "bake the plum cake on Friday and bring it",
+   "lines": [
+    "s28",
+    "s29",
+    "s30"
+   ]
+  }
+ ],
+ "optional": [
+  "come on Saturday",
+  "bring the cot by car in spring",
+  "move every day / for the knee"
+ ]
+}

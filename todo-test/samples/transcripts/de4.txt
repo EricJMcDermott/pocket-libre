@@ -1,0 +1,32 @@
+s1 | Lena | Hallo Papa, hörst du mich? Ich stell dich mal auf laut.
+s2 | Vater | Ja, ich hör dich. Bist du in der Küche?
+s3 | Lena | Ja, ich koch nebenbei. Du, wegen Samstag. Mama hat gesagt, ihr kommt schon um elf?
+s4 | Vater | Um elf, ja. Der Zug ist gebucht, wir sind um zehn vor elf am Bahnhof.
+s5 | Lena | Super, dann hol ich euch ab.
+s6 | Vater | Ach, das wär schön, mit den ganzen Taschen.
+s7 | Lena | Klar. Bringt ihr das Kinderbett mit, oder, ähm, wie machen wir das?
+s8 | Vater | Das Kinderbett, das wollte ich eigentlich mitbringen, aber das passt ja nie in den Zug. Lass mal, das bringen wir im Frühjahr mit dem Auto.
+s9 | Lena | Okay, dann schläft der Kleine halt bei uns.
+s10 | Vater | Hast du eigentlich beim Kinderarzt angerufen, wegen der Impfung?
+s11 | Lena | Oh nein. Nee, hab ich nicht. Mach ich morgen früh, gleich um acht.
+s12 | Vater | Die haben mittwochs nur bis zwölf auf, glaub ich.
+s13 | Lena | Ja, ja, deswegen ja um acht.
+s14 | Vater | Und sag mal, die Rechnung vom Elektriker, ist die noch offen?
+s15 | Lena | Nein, die hab ich am Montag überwiesen.
+s16 | Vater | Gut. Weil der Herr Seidel, der ist da sehr genau.
+s17 | Lena | Papa, kannst du mir die Fotos vom Sommer noch schicken? Die vom See.
+s18 | Vater | Welche, die mit dem Boot?
+s19 | Lena | Ja, genau die.
+s20 | Vater | Mach ich heute Abend, wenn ich am Computer bin.
+s21 | Lena | Danke. Ich will nämlich für Oma so ein kleines Fotobuch machen. Das muss ich bis Sonntag bestellen, sonst kommt's nicht mehr rechtzeitig.
+s22 | Vater | Ach schön, da freut sie sich.
+s23 | Lena | Hoffentlich. Und wenn ich irgendwann mal Zeit hab, digitalisiere ich die alten Dias, haha.
+s24 | Vater | Ja, das sagst du seit zehn Jahren.
+s25 | Lena | Stimmt. Was macht dein Knie?
+s26 | Vater | Geht. Man soll sich halt jeden Tag bewegen, sagt der Arzt.
+s27 | Lena | Dann mach das auch.
+s28 | Vater | Ja, ja. Soll ich eigentlich den Kuchen mitbringen oder backst du?
+s29 | Lena | Bring du den mit, bitte. Den mit den Pflaumen.
+s30 | Vater | Gut, dann back ich am Freitag.
+s31 | Lena | Perfekt. So, mir brennt hier gleich was an. Bis Samstag!
+s32 | Vater | Bis Samstag, tschüss.

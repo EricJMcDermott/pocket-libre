@@ -1,0 +1,9 @@
+s1 | Speaker 1 | Und, wie war das Konzert am Wochenende?
+s2 | Speaker 2 | Echt gut. Wir standen ganz vorne, und danach waren wir noch was essen.
+s3 | Speaker 1 | Schön. Ich hab nur geschlafen und den Garten gemacht, die Hecke ist jetzt endlich geschnitten.
+s4 | Speaker 2 | Das wolltest du doch schon im Herbst machen.
+s5 | Speaker 1 | Ja, ja. Man müsste eigentlich viel öfter raus. Aber gut.
+s6 | Speaker 2 | Meine Schwester hat jetzt einen Hund, der frisst alles, sogar die Schuhe.
+s7 | Speaker 1 | Oh je. Den Tierarzt hat sie bestimmt schon auf Kurzwahl.
+s8 | Speaker 2 | Der war letzte Woche da und meinte, alles in Ordnung.
+s9 | Speaker 1 | Na dann. So, mein Bus kommt. War schön, dich zu sehen.

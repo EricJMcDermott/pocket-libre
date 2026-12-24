@@ -1,0 +1,47 @@
+{
+ "todos": [
+  {
+   "task": "order the seeds before the end of January",
+   "lines": [
+    "s7",
+    "s8"
+   ]
+  },
+  {
+   "task": "send Grace the seed lists by Friday (Tom and Priya)",
+   "lines": [
+    "s8",
+    "s9",
+    "s10"
+   ]
+  },
+  {
+   "task": "take photos of the broken path tomorrow and email them to the council",
+   "lines": [
+    "s14",
+    "s15"
+   ]
+  },
+  {
+   "task": "ring the cousin this week about collecting the manure",
+   "lines": [
+    "s20",
+    "s21"
+   ]
+  },
+  {
+   "task": "lend / drop the rotavator round to plot nine at the weekend",
+   "lines": [
+    "s25"
+   ]
+  },
+  {
+   "task": "bring the spare kettle next time",
+   "lines": [
+    "s27",
+    "s28"
+   ]
+  }
+ ],
+ "optional": []
+}

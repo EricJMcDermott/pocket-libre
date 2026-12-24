@@ -1,0 +1,8 @@
+s1 | Speaker 1 | Today I want to talk about how bread used to be made in small villages.
+s2 | Speaker 1 | Most families didn't have an oven, so they brought the dough to a shared one once a week.
+s3 | Speaker 1 | The baker would mark each loaf so that people got their own bread back.
+s4 | Speaker 1 | You should always let the dough rest, my teacher used to say, and never open the oven early.
+s5 | Speaker 1 | I tried to rebuild such an oven last summer. We finished it in August and it works.
+s6 | Speaker 1 | If I had more space I would build a second one.
+s7 | Speaker 1 | Somebody asked me whether the ash is thrown away. It isn't, farmers put it on the fields.
+s8 | Speaker 1 | That's all for this evening. Thank you for listening.

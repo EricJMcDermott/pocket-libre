@@ -1,0 +1,9 @@
+s1 | Speaker 1 | Allora, com'è andata in montagna?
+s2 | Speaker 2 | Bene, ha nevicato tutto il giorno e siamo rimasti in rifugio a giocare a carte.
+s3 | Speaker 1 | Che bello. Io invece ho finito di dipingere la cucina, finalmente.
+s4 | Speaker 2 | Di che colore l'hai fatta?
+s5 | Speaker 1 | Gialla. Mia madre dice che bisognerebbe sempre dare due mani, ma ne è bastata una.
+s6 | Speaker 2 | Mio nonno faceva l'imbianchino, ogni mattina si alzava alle cinque.
+s7 | Speaker 1 | Altri tempi. Se avessi i soldi rifarei anche il bagno.
+s8 | Speaker 2 | Eh, magari. Il conto del rifugio l'ha pagato Luca, per fortuna.
+s9 | Speaker 1 | Bravo Luca. Va be', ci sentiamo.

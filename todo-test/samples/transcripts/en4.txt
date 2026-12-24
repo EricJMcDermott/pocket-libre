@@ -1,0 +1,30 @@
+s1 | Priya | Okay, we're recording. This is the Tuesday catch-up for the allotment.
+s2 | Tom | Morning. It's freezing in here.
+s3 | Priya | I know. So, the shed. Tom, did you fix the lock?
+s4 | Tom | Yep, did it on Sunday. New key's on the hook.
+s5 | Priya | Brilliant. And the water bill?
+s6 | Grace | I paid that last week, it was forty two pounds.
+s7 | Priya | Lovely. Right, seeds. We need to order before the end of January or the good beans are gone.
+s8 | Grace | I'll do the seed order. Send me your lists by Friday, both of you.
+s9 | Tom | Will do.
+s10 | Priya | Yep, you'll have mine by Friday.
+s11 | Tom | Can we get a greenhouse this year?
+s12 | Priya | If we win the raffle, Tom.
+s13 | Tom | One can dream.
+s14 | Priya | Now, the council wrote to us about the path. They want photos of the broken bit.
+s15 | Tom | I walk past it every day, I'll take some tomorrow and email them over to the council.
+s16 | Priya | Thank you. Um, the open day. We were going to do one in April.
+s17 | Grace | Honestly I don't think we've got the people for it.
+s18 | Priya | No. Okay, let's drop it, maybe next year.
+s19 | Tom | Fine by me.
+s20 | Grace | What about the compost? Somebody was meant to bring horse manure.
+s21 | Priya | That's my cousin, she's got the stables. I'll give her a ring this week and ask when we can collect it.
+s22 | Tom | My granddad used to dig that in every November, by hand, two whole plots.
+s23 | Grace | You should always leave it to rot for six months first.
+s24 | Priya | Good to know. And the new family on plot nine, has anybody said hello?
+s25 | Grace | I had tea with them, they're sweet. I promised I'd lend them my rotavator, so I need to drop that round at the weekend.
+s26 | Priya | Great. Anything else?
+s27 | Tom | The kettle's broken.
+s28 | Priya | I've got a spare at home. I'll bring it next time.
+s29 | Grace | Hero.
+s30 | Priya | Okay, that's it. Thanks, both.
