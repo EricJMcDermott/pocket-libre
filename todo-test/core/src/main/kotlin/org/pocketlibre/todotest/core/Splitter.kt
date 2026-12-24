@@ -5,9 +5,10 @@ data class Part(val index: Int, val lines: List<Line>, val repeated: Int)
 
 /**
  * Cuts a transcript at line borders into parts of about [tokens] tokens, each starting with the last lines of the one
- * before so that a to-do and its context are not torn apart.
+ * before so that a to-do and its context are not torn apart. The models would take parts twice as long, but then they
+ * name only the first few to-dos.
  */
-class Splitter(private val tokens: Int = 1_500, private val overlap: Int = 3) {
+class Splitter(private val tokens: Int = 700, private val overlap: Int = 3) {
     fun split(lines: List<Line>): List<Part> {
         val parts = mutableListOf<Part>()
         var start = 0

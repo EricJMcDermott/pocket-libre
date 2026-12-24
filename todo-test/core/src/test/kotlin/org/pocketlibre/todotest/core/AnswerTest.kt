@@ -41,6 +41,7 @@ class AnswerTest {
 
     @Test fun `broken answers are faults`() {
         assertEquals(listOf(Fault.CUT_OFF), read("""{"todos":[{"line":"s10","ta""").faults)
+        assertEquals(Answer(listOf(Todo("A {x}", 10)), listOf(Fault.CUT_OFF)), read("""{"todos":[{"task":"A {x}","line":"s10","status":"open"},{"task":"B {y} C"""))
         assertEquals(listOf(Fault.NOT_JSON), read("Es gibt keine Aufgaben.").faults)
         assertEquals(listOf(Fault.NOT_JSON), read("""{"tasks":[]}""").faults)
     }
@@ -53,11 +54,13 @@ class AnswerTest {
     @Test fun `prompt and schema only know the lines that were shown`() {
         val schema = Json.parseToJsonElement(Prompt.schema(part)).jsonObject.toString()
         assertTrue("\"s10\",\"s11\",\"s12\",\"s13\",\"s14\"" in schema)
-        assertEquals("s10 Zeile 10\ns11 Zeile 11", Prompt.user(part).lines().take(2).joinToString("\n"))
+        assertEquals("s10 Zeile 10\ns11 Zeile 11", Prompt.shown(part).lines().take(2).joinToString("\n"))
         assertEquals("s3 Eva: Gut.", Prompt.render(Line(3, "Gut.", "Eva")))
-        for (language in Language.entries) for (example in Prompt.examples(language)) {
-            val shown = Part(0, example.transcript.lines().mapIndexed { i, said -> Line(i + 1, said) }, 0)
-            assertEquals(emptyList<Fault>(), AnswerReader.read(example.answer, shown).faults)
+        for (language in Language.entries) {
+            val example = Prompt.example(language)
+            val seen = Part(0, example.transcript.lines().mapIndexed { i, said -> Line(i + 1, said) }, 0)
+            assertEquals(listOf(4, 6), AnswerReader.read(example.answer, seen).todos.map { it.line })
+            assertTrue(Prompt.message(part, language).lines().containsAll(listOf("s10 Zeile 10", "s14 Zeile 14", "s1 ${example.transcript.lines()[0].drop(3)}")))
         }
     }
 }

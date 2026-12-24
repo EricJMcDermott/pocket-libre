@@ -2,14 +2,12 @@ package org.pocketlibre.todotest.engine
 
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
-import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.ExperimentalApi
 import com.google.ai.edge.litertlm.ExperimentalFlags
-import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.ResponseFormat
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
@@ -37,8 +35,6 @@ class TodoModel private constructor(private val engine: Engine, val loadMillisec
     fun find(part: Part, language: Language): Reply {
         val began = System.nanoTime()
         val setup = ConversationConfig(
-            systemInstruction = Contents.of(Prompt.system(language)),
-            initialMessages = Prompt.examples(language).flatMap { listOf(Message.user(it.transcript), Message.model(it.answer)) },
             samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0, seed = 1),
             thinkingConfig = ThinkingConfig(enableThinking = false),
             enableResponseFormat = true,
@@ -48,7 +44,7 @@ class TodoModel private constructor(private val engine: Engine, val loadMillisec
             open = conversation
             try {
                 val message = conversation.sendMessage(
-                    Prompt.user(part),
+                    Prompt.message(part, language),
                     maxOutputToken = LONGEST_ANSWER,
                     responseFormat = ResponseFormat.json(Prompt.schema(part)),
                 )
@@ -78,7 +74,7 @@ class TodoModel private constructor(private val engine: Engine, val loadMillisec
 
     companion object {
         private const val CONTEXT = 4_096
-        private const val LONGEST_ANSWER = 700
+        private const val LONGEST_ANSWER = 900
 
         fun load(path: String, gpu: Boolean, cache: String, threads: Int? = null): TodoModel {
             ExperimentalFlags.enableBenchmark = true

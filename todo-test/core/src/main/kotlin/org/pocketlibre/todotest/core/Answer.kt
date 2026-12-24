@@ -24,13 +24,15 @@ object AnswerReader {
     fun read(raw: String, part: Part): Answer {
         val text = thought.replace(raw, "").substringAfterLast("</think>")
         val start = text.indexOf('{')
-        val body = if (start < 0) null else balanced(text, start)
-        if (body == null) return Answer(emptyList(), listOf(if (start >= 0) Fault.CUT_OFF else Fault.NOT_JSON))
+        if (start < 0) return Answer(emptyList(), listOf(Fault.NOT_JSON))
+        val whole = balanced(text, start)
+        val body = whole ?: finished(text.substring(start)) ?: return Answer(emptyList(), listOf(Fault.CUT_OFF))
         val items = runCatching { (json.parseToJsonElement(body) as JsonObject)["todos"] as JsonArray }.getOrNull()
             ?: return Answer(emptyList(), listOf(Fault.NOT_JSON))
         val known = part.lines.mapTo(HashSet()) { it.number }
         val todos = mutableListOf<Todo>()
         val faults = mutableListOf<Fault>()
+        if (whole == null) faults += Fault.CUT_OFF
         for (item in items) {
             val fields = item as? JsonObject
             val task = (fields?.get("task") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
@@ -48,6 +50,12 @@ object AnswerReader {
         }
         return Answer(todos, faults)
     }
+
+    /** An answer that ran into the length limit still has whole items before the torn one. */
+    private fun finished(text: String): String? = text.indices.reversed().asSequence()
+        .filter { text[it] == '}' }
+        .map { text.substring(0, it + 1) + "]}" }
+        .firstOrNull { runCatching { json.parseToJsonElement(it) }.isSuccess }
 
     private fun mentions(part: Part, task: String): Boolean {
         val said = part.lines.joinToString(" ") { it.text }.lowercase()
