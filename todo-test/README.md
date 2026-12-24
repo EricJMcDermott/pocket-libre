@@ -26,7 +26,7 @@ Android SDK 36 and JDK 21:
 
     ./gradlew :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 
-Pictures of every screen land in `app/build/screens/`. A release build needs a signing key outside the repository;
+`./gradlew :app:recordRoborazziDebug` draws every screen into `app/build/screens/`. A release build needs a signing key outside the repository;
 `TODOTEST_KEYSTORE_PROPERTIES` names a file with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`.
 
 ## Evaluate on a computer
