@@ -23,8 +23,8 @@ android {
         applicationId = "org.pocketlibre.todotest"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
         buildConfigField("String", "RUNTIME", "\"LiteRT-LM ${libs.versions.litertlm.get()}\"")
         ndk { abiFilters += "arm64-v8a" }
     }

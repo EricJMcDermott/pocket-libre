@@ -25,6 +25,7 @@ object Report {
     private data class RunRow(
         val transcript: Int, val model: String, val chip: Chip, val complete: Boolean, val stopped: Boolean, val loadMs: Long?, val parts: List<PartResult>,
         val suggestions: List<SuggestionRow>, val failures: List<Failure>, val vitals: Vitals, val batteryBefore: Int?, val batteryAfter: Int?,
+        val prompt: Int, val saidDone: List<SuggestionRow>, val repeat: Repeat?,
     )
 
     @Serializable
@@ -46,11 +47,13 @@ object Report {
             },
             book.runs.filter { it.transcript in numbers }.map { run ->
                 val truths = transcripts.first { it.id == run.transcript }.truths.map { it.id }
+                fun row(s: Suggestion) = SuggestionRow(s.line, s.verdict, truths.indexOf(s.truth).takeIf { it >= 0 }?.plus(1), s.task.takeIf { withText })
                 RunRow(
                     numbers.getValue(run.transcript), run.model, run.chip, run.complete, run.stopped, run.loadMilliseconds,
                     run.parts.map { if (withText) it else it.copy(raw = "") },
-                    run.suggestions.map { s -> SuggestionRow(s.line, s.verdict, truths.indexOf(s.truth).takeIf { it >= 0 }?.plus(1), s.task.takeIf { withText }) },
+                    run.suggestions.map(::row),
                     run.failures.map { it.clean(withText) }, run.vitals, run.batteryBefore, run.batteryAfter,
+                    run.prompt, run.done.orEmpty().map(::row), run.repeat?.let { r -> r.copy(raw = r.raw.takeIf { withText }.orEmpty(), failure = r.failure?.clean(withText)) },
                 )
             },
         )
@@ -73,6 +76,8 @@ object Report {
         append(Models.of(score.model).name).append(", ").append(score.language.name.lowercase()).append(": ")
         append("right ").append(share(score.right, score.suggested)).append(", found ").append(share(score.found, score.truths))
         append(", empty kept ${score.emptyKept}/${score.empty}, ${score.unmarked} not fully marked")
+        if (score.saidDone > 0) append("; said done ${score.saidDone}, marked ${score.saidDoneMarked}, of these still to do ${score.stillToDo}, found with these ").append(share(score.foundWithDone, score.truths))
+        if (score.repeats > 0) append("; repeats with the same answer ${score.repeatsSame}/${score.repeats}")
         score.paces.forEach { append("; ${it.chip}: ${it.fiveMinutesMs / 1000.0} s for five minutes of speech, ${it.medianPartMs / 1000.0} s per part (${it.parts}), load ${it.loadMs / 1000.0} s, peak ${it.peakMb} MB") }
         append("; failures ")
         append(score.failures.groupingBy { "${it.kind} on ${it.chip}" }.eachCount().entries.joinToString { "${it.key} ×${it.value}" }.ifEmpty { "none" })

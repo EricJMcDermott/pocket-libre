@@ -60,6 +60,9 @@ private fun ScoreBlock(score: Score) {
         }
         val more = listOfNotNull(
             "Empty transcripts left empty: ${score.emptyKept} of ${score.empty}".takeIf { score.empty > 0 },
+            if (score.saidDone == 0) null else "Says done: ${score.saidDone}, ${score.saidDoneMarked} marked, ${score.stillToDo} still to do",
+            "Found including those: ${score.foundWithDone} of ${score.truths}".takeIf { score.foundWithDone > score.found },
+            "Same answer when repeated: ${score.repeatsSame} of ${score.repeats}".takeIf { score.repeats > 0 },
             score.paces.joinToString("; ") { "${it.chip}: loads in ${Words.seconds(it.loadMs)}, uses up to ${Words.memory(it.peakMb)}" }.takeIf { it.isNotEmpty() },
             if (score.failures.isEmpty()) "No failures" else score.failures.groupingBy(Words::failure).eachCount().entries.joinToString("; ") { (what, times) -> if (times == 1) what else "$what, $times times" },
             Words.count(score.faults, "answer had", "answers had").plus(" a formal fault").takeIf { score.faults > 0 },

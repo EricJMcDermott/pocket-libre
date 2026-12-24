@@ -36,5 +36,8 @@ LiteRT-LM's desktop library needs Java 25 to run:
     ./gradlew :evaluate:installDist
     JAVA_HOME=/path/to/jdk-25 evaluate/build/install/evaluate/bin/evaluate MODELS samples out.jsonl gemma-4-e2b,lfm3-1.7b de4,it4,en4,de5,it5,en5
 
+On an Intel processor with AMX (`grep amx /proc/cpuinfo`), put `python3 evaluate/without-amx.py` before the command. With AMX, LiteRT-LM
+0.21.0 gives garbled answers that differ from run to run. Phones have no AMX.
+
 `MODELS` is a folder with the `.litertlm` files under their original names. The match by line that it prints is only a
 first look; whether a suggestion is right has to be read by a person. Speeds on a computer say nothing about a phone.

@@ -26,6 +26,14 @@ data class Score(
     val paces: List<Pace>,
     val failures: List<Failure>,
     val faults: Int,
+    /** What the model calls done is counted apart, so that the shares above mean the same as in 0.1. */
+    val saidDone: Int,
+    val saidDoneMarked: Int,
+    val stillToDo: Int,
+    /** [found] plus what the model named but wrongly called done. */
+    val foundWithDone: Int,
+    val repeats: Int,
+    val repeatsSame: Int,
 ) {
     val shareRight get() = if (suggested == 0) null else right.toDouble() / suggested
     val shareFound get() = if (truths == 0) null else found.toDouble() / truths
@@ -68,10 +76,16 @@ object Scores {
             paces = Chip.entries.mapNotNull { chip -> pace(chip, runs.filter { it.chip == chip && it.parts.isNotEmpty() }, transcripts) },
             failures = runs.flatMap { it.failures },
             faults = latest.sumOf { run -> run.parts.sumOf { it.faults.size } },
+            saidDone = latest.sumOf { it.done.orEmpty().size },
+            saidDoneMarked = latest.sumOf { run -> run.done.orEmpty().count { it.verdict != null } },
+            stillToDo = latest.sumOf { run -> run.done.orEmpty().count { it.verdict == Verdict.RIGHT } },
+            foundWithDone = withTodos.sumOf { run -> truths(run.named).size },
+            repeats = runs.count { it.repeat != null }, repeatsSame = runs.count { it.repeat?.identical == true },
         )
     }
 
-    private fun distinctRight(run: Run) = run.suggestions.filter { it.verdict == Verdict.RIGHT }.distinctBy { it.truth }.size
+    private fun distinctRight(run: Run) = truths(run.suggestions).size
+    private fun truths(items: List<Suggestion>) = items.filter { it.verdict == Verdict.RIGHT }.distinctBy { it.truth }
 
     private fun pace(chip: Chip, runs: List<Run>, transcripts: Map<String, Transcript>): Pace? {
         if (runs.isEmpty()) return null

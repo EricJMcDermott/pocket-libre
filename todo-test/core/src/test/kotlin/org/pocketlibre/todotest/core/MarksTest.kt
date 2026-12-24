@@ -93,15 +93,29 @@ class MarksTest {
         assertEquals("x1", book.run("b")!!.suggestions[0].truth)
     }
 
+    @Test fun `what a model calls done is scored apart from what it suggests`() {
+        val wrongly = run("a", "t", gemma, "Peter anrufen" to 9).copy(done = listOf(Suggestion("d0", "Kuchen backen", 5), Suggestion("d1", "Rechnung zahlen", 12)))
+        var book = Marks.right(Book(listOf(transcript("t")), listOf(wrongly)), "a", "a-0", "x1")
+        assertTrue("marking what is done is optional", book.run("a")!!.judged)
+        book = Marks.checked(Marks.wrong(Marks.right(book, "a", "d0", "x2"), "a", "d1"), "t", true)
+        val score = Scores.of(book).single()
+        assertEquals(listOf(1, 1, 2, 1), listOf(score.suggested, score.right, score.truths, score.found))
+        assertEquals(listOf(2, 2, 1, 2), listOf(score.saidDone, score.saidDoneMarked, score.stillToDo, score.foundWithDone))
+        book = Marks.carryOver(book.copy(runs = book.runs + run("b", "t", qwen, "Kuchen backen" to 5)), "b")
+        assertEquals("what is really to be done is a right suggestion elsewhere", "x2", book.run("b")!!.suggestions[0].truth)
+        book = Marks.wrong(Marks.removeRun(book, "b"), "a", "d0")
+        assertEquals(listOf("x1"), book.transcript("t")!!.truths.map { it.id })
+    }
+
     @Test fun `the report keeps private words out unless asked`() {
-        var book = Book(listOf(transcript("t"), transcript("p", practice = true)), listOf(run("a", "t", gemma, "Geheime Aufgabe" to 9).copy(failures = listOf(Failure(Trouble.RUN_FAILED, Chip.GPU, 0, "bad input \"Geheime Zeile\" at {Geheim}\nGeheim")))))
+        var book = Book(listOf(transcript("t"), transcript("p", practice = true)), listOf(run("a", "t", gemma, "Geheime Aufgabe" to 9).copy(failures = listOf(Failure(Trouble.RUN_FAILED, Chip.GPU, 0, "bad input \"Geheime Zeile\" at {Geheim}\nGeheim")), done = listOf(Suggestion("d", "Geheim erledigt", 4)), repeat = Repeat(1, 1, 0, true, raw = listOf("Geheime Wiederholung")))))
         book = Marks.missed(Marks.right(book, "a", "a-0", "x1"), "t", "Geheimer Nachtrag", 3, "m")
         val device = Device("Pixel 8", "16", 7_500, "0.1", "LiteRT-LM 0.21.0")
         val plain = Report.write(book, device, withText = false)
         assertFalse(plain, "eheim" in plain)
-        assertTrue("right 1/1 (100 %)" in plain)
+        assertTrue(plain, "right 1/1 (100 %)" in plain && "said done 1, marked 0" in plain && "repeats with the same answer 0/1" in plain)
         val full = Report.write(book, device, withText = true)
-        for (word in listOf("Geheimer Titel", "Geheime Zeile 20", "Geheime Aufgabe", "Geheimer Nachtrag", "Geheime Antwort")) assertTrue(word, word in full)
+        for (word in listOf("Geheimer Titel", "Geheime Zeile 20", "Geheime Aufgabe", "Geheimer Nachtrag", "Geheime Antwort", "Geheim erledigt", "Geheime Wiederholung")) assertTrue(word, word in full)
         assertFalse("Practice stays out", "\"transcript\": 2" in full)
     }
 }

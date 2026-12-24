@@ -38,12 +38,14 @@ import androidx.compose.ui.unit.dp
 import org.pocketlibre.todotest.core.Book
 import org.pocketlibre.todotest.core.Chip
 import org.pocketlibre.todotest.core.Models
+import org.pocketlibre.todotest.core.Prompt
 import org.pocketlibre.todotest.core.Run
 import org.pocketlibre.todotest.core.Suggestion
 import org.pocketlibre.todotest.core.Transcript
 import org.pocketlibre.todotest.core.Truth
 import org.pocketlibre.todotest.core.Verdict
 import org.pocketlibre.todotest.run.Going
+import org.pocketlibre.todotest.run.Runner
 
 data class RunActions(
     val back: () -> Unit = {},
@@ -53,6 +55,7 @@ data class RunActions(
     val checked: (Boolean) -> Unit = {},
     val addMissed: () -> Unit = {},
     val again: (Chip) -> Unit = {},
+    val repeat: () -> Unit = {},
     val stop: () -> Unit = {},
     val open: (String) -> Unit = {},
     val delete: () -> Unit = {},
@@ -61,11 +64,13 @@ data class RunActions(
 @Composable
 fun RunScreen(run: Run, transcript: Transcript, book: Book, going: Going?, act: RunActions) = Column {
     var linking by rememberSaveable { mutableStateOf<String?>(null) }
-    val here = going?.takeIf { it.run == run.id }
+    val busy = going?.takeIf { it.run == run.id }
+    val repeating = busy?.takeIf { it.wanted.repeatOf != null }
+    val here = busy.takeIf { repeating == null }
     val model = Models.of(run.model)
     LazyColumn(Modifier.weight(1f)) {
         item {
-            TopBar(act.back) { if (here == null) ToolButton(Icons.Trash, "Delete this result", act.delete) }
+            TopBar(act.back) { if (busy == null) ToolButton(Icons.Trash, "Delete this result", act.delete) }
             ScreenTitle(model.name)
             Quiet(transcript.title + if (here == null) " · ran on the ${run.chip}" else "", Modifier.padding(horizontal = Pocket.margin, vertical = 6.dp))
         }
@@ -88,8 +93,18 @@ fun RunScreen(run: Run, transcript: Transcript, book: Book, going: Going?, act: 
         items(run.suggestions, key = { it.id }) { item ->
             SuggestionCard(item, transcript, enabled = here == null, { act.right(item.id) }, { act.wrong(item.id) }, { linking = item.id })
         }
+        val done = run.done.orEmpty()
+        if (run.complete && done.isNotEmpty()) {
+            item {
+                SectionLabel("${model.name} says done · ${done.size}")
+                Quiet("The model thinks nothing is left to do here, so it didn't suggest them. Is one still to do? Marking these is optional.", Modifier.padding(horizontal = Pocket.margin).padding(bottom = 8.dp))
+            }
+            items(done, key = { it.id }) { item ->
+                SuggestionCard(item, transcript, enabled = true, { act.right(item.id) }, { act.wrong(item.id) }, { linking = item.id }, saidDone = true)
+            }
+        }
         if (run.complete) {
-            val found = run.suggestions.mapNotNullTo(HashSet()) { it.truth }
+            val found = run.named.mapNotNullTo(HashSet()) { it.truth }
             val missed = transcript.truths.filter { it.id !in found }
             if (missed.isNotEmpty()) item {
                 SectionLabel("Missed by ${model.name}")
@@ -100,8 +115,9 @@ fun RunScreen(run: Run, transcript: Transcript, book: Book, going: Going?, act: 
                 ToggleRow("Nothing is missing", transcript.checked, act.checked, "Switch on once you have read the transcript. It applies to all models.")
             }
             item { Numbers(run) }
+            item { RepeatCheck(run, repeating, free = going == null, act.repeat) }
         }
-        if (here == null) item {
+        if (busy == null) item {
             SectionLabel("Run again")
             FlowRow(Modifier.padding(horizontal = Pocket.margin), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip.entries.forEach { chip -> SecondaryButton(if (chip == Chip.GPU) "GPU first" else "CPU only", { act.again(chip) }) }
@@ -110,17 +126,17 @@ fun RunScreen(run: Run, transcript: Transcript, book: Book, going: Going?, act: 
         item { Spacer(Modifier.height(28.dp)) }
     }
     val next = Models.all.mapNotNull { other -> book.runs.filter { it.transcript == transcript.id && it.model == other.id && it.complete }.maxByOrNull { it.started } }.firstOrNull { it.id != run.id && !it.judged }
-    if (here != null) Dock { SecondaryButton("Stop", act.stop, Modifier.fillMaxWidth()) }
+    if (busy != null) Dock { SecondaryButton("Stop", act.stop, Modifier.fillMaxWidth()) }
     else if (run.judged && next != null) Dock { PrimaryButton("Mark ${Models.of(next.model).name}", { act.open(next.id) }, Modifier.fillMaxWidth()) }
 
     linking?.let { id ->
-        val item = run.suggestions.first { it.id == id }
+        val item = run.named.first { it.id == id }
         Sheet({ linking = null }, "Which to-do is this?") { LinkChoices(item, transcript.truths) { act.link(id, it); linking = null } }
     }
 }
 
 @Composable
-private fun SuggestionCard(item: Suggestion, transcript: Transcript, enabled: Boolean, onRight: () -> Unit, onWrong: () -> Unit, onLink: () -> Unit) {
+private fun SuggestionCard(item: Suggestion, transcript: Transcript, enabled: Boolean, onRight: () -> Unit, onWrong: () -> Unit, onLink: () -> Unit, saidDone: Boolean = false) {
     val c = Pocket.colors
     var wide by rememberSaveable { mutableStateOf(false) }
     val at = transcript.lines.indexOfFirst { it.number == item.line }
@@ -137,8 +153,8 @@ private fun SuggestionCard(item: Suggestion, transcript: Transcript, enabled: Bo
             }
         }
         if (enabled) Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Mark("Right", Icons.Check, item.verdict == Verdict.RIGHT, c.action, c.onAction, onRight, Modifier.weight(1f))
-            Mark("Wrong", Icons.Close, item.verdict == Verdict.WRONG, c.danger, c.paper, onWrong, Modifier.weight(1f))
+            Mark(if (saidDone) "Still to do" else "Right", if (saidDone) Icons.Add else Icons.Check, item.verdict == Verdict.RIGHT, c.action, c.onAction, onRight, Modifier.weight(1f))
+            Mark(if (saidDone) "Nothing to do" else "Wrong", if (saidDone) Icons.Check else Icons.Close, item.verdict == Verdict.WRONG, if (saidDone) c.action else c.danger, if (saidDone) c.onAction else c.paper, onWrong, Modifier.weight(1f))
         }
         val truth = transcript.truths.find { it.id == item.truth }
         // Only where a mix-up is likely: it was matched to other words, or another to-do was said close by.
@@ -174,6 +190,22 @@ fun LinkChoices(item: Suggestion, truths: List<Truth>, onChoose: (String?) -> Un
         }
     }
     if (truths.find { it.id == item.truth }?.task != item.task) QuietButton("None of these, it is a to-do of its own", { onChoose(null) }, Modifier.padding(horizontal = Pocket.margin))
+}
+
+@Composable
+private fun RepeatCheck(run: Run, repeating: Going?, free: Boolean, onRepeat: () -> Unit) = Column {
+    val c = Pocket.colors
+    SectionLabel("Same answer twice?")
+    val text = when {
+        repeating != null -> Words.going(repeating)
+        run.repeat != null -> Words.repeat(run.repeat!!)
+        else -> "Runs ${if (run.totalParts <= Runner.REPEATED) "this" else "the first ${Runner.REPEATED} parts"} once more on the ${run.chip} and compares. Your marks stay as they are."
+    }
+    Text(text, Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
+    if (repeating != null) ProgressLine(if (repeating.loading) 0f else repeating.part.toFloat() / repeating.parts, Modifier.padding(horizontal = Pocket.margin).padding(top = 14.dp))
+    else if (!free) Quiet("You can repeat this once the current run has finished.", Modifier.padding(horizontal = Pocket.margin).padding(top = 8.dp))
+    // An answer to another prompt can't be the same.
+    else if (run.prompt == Prompt.VERSION) SecondaryButton(if (run.repeat == null) "Repeat and compare" else "Repeat again", onRepeat, Modifier.padding(horizontal = Pocket.margin).padding(top = 12.dp))
 }
 
 @Composable

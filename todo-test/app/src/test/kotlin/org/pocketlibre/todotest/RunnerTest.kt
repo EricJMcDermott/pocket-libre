@@ -44,6 +44,7 @@ class RunnerTest {
     private inner class Fake(
         val onLoad: suspend (Chip) -> Unit = {},
         val onFind: suspend (Chip, Part) -> Unit = { _, _ -> },
+        val answer: (Part) -> String = { "" },
     ) : ModelLink {
         private var chip = Chip.CPU
         override val vitals = Vitals(1_000, 500, 2_000, 1)
@@ -56,7 +57,7 @@ class RunnerTest {
 
         override suspend fun find(part: Part, language: Language): Found {
             onFind(chip, part)
-            return Found(PartResult(part.index, part.lines.size, 1_000, 900, 30, 300.0, 12.0), listOf(Todo("Zeile ${part.lines.last().number} erledigen", part.lines.last().number)))
+            return Found(PartResult(part.index, part.lines.size, 1_000, 900, 30, 300.0, 12.0, raw = answer(part)), listOf(Todo("Zeile ${part.lines.last().number} erledigen", part.lines.last().number)))
         }
 
         override suspend fun close() { log += "close" }
@@ -124,6 +125,53 @@ class RunnerTest {
         assertEquals(1, desk.book.value.runs.size)
         assertTrue(desk.book.value.runs.single().stopped)
         assertEquals("close", log.last())
+        assertNull(runner.going.value)
+    }
+
+    private fun said(part: Part, task: String = "Anna anrufen", outcome: String = "") =
+        """{"todos":[{"task":"$task","line":"s${part.lines[0].number}","outcome":"$outcome","status":"open"},{"task":"Kuchen backen","line":"s${part.lines[1].number}","outcome":"","status":"done"}]}"""
+
+    @Test fun `a repeat compares the first parts on the same chip and leaves the result alone`() = runTest {
+        val desk = desk(400)
+        var second: (Part) -> String = { said(it) }
+        var links = 0
+        val runner = Runner(desk, this, { if (links++ == 0) Fake(answer = { said(it) }) else Fake(answer = { second(it) }) })
+        runner.ask(listOf(gpu.copy(chip = Chip.CPU)))
+        advanceUntilIdle()
+        val first = desk.book.value.runs.single()
+        assertTrue(first.totalParts > Runner.REPEATED)
+        assertEquals("what is said to be done comes with the run", first.totalParts, first.done!!.size)
+
+        suspend fun again() = runner.ask(listOf(gpu.copy(chip = Chip.CPU, repeatOf = first.id))).let { advanceUntilIdle(); desk.book.value.runs.single() }
+        val same = again()
+        assertTrue(same.repeat!!.identical && same.repeat!!.sameTodos && same.repeat!!.parts == Runner.REPEATED)
+        assertEquals(first, same.copy(repeat = null))
+        assertEquals("load gemma-4-e2b CPU", log[2])
+
+        second = { said(it, outcome = if (it.index == 1) "anders" else "") }
+        again().repeat!!.let { assertEquals(2 to true, it.same to it.sameTodos) }
+        second = { said(it, task = if (it.index == 1) "Peter anrufen" else "Anna anrufen") }
+        again().repeat!!.let { assertEquals(2 to false, it.same to it.sameTodos) }
+    }
+
+    @Test fun `a repeat that fails says so, does not move to the CPU, and a stopped one leaves nothing`() = runTest {
+        val desk = desk(5)
+        var mode = 0
+        val runner = Runner(desk, this, { Fake(onLoad = { if (mode == 1) throw ModelGone(Trouble.CRASHED, null); if (mode == 2) awaitCancellation() }, answer = { said(it) }) })
+        runner.ask(listOf(gpu))
+        advanceUntilIdle()
+        val first = desk.book.value.runs.single()
+        val once = gpu.copy(repeatOf = first.id)
+        mode = 2
+        runner.ask(listOf(once)); runCurrent(); runner.stop(); advanceUntilIdle()
+        assertEquals(first, desk.book.value.runs.single())
+        mode = 1
+        runner.ask(listOf(once)); advanceUntilIdle()
+        val run = desk.book.value.runs.single()
+        assertEquals(Trouble.CRASHED, run.repeat!!.failure!!.kind)
+        assertFalse(run.repeat!!.identical || run.repeat!!.sameTodos)
+        assertEquals(emptySet<String>(), desk.book.value.gpuFailed)
+        assertEquals(6, log.size)
         assertNull(runner.going.value)
     }
 

@@ -14,6 +14,7 @@ object Prompt {
     const val VERSION = 4
     const val MOST_PER_PART = 12
     const val OPEN = "open"
+    const val DONE = "done"
     private const val LONGEST_TASK = 120
     private const val LONGEST_OUTCOME = 40
 
@@ -162,7 +163,7 @@ List each task only once. Many recordings contain no tasks, then the list is emp
                         }
                         putJsonObject("status") {
                             put("type", "string")
-                            putJsonArray("enum") { add(OPEN); add("done"); add("cancelled"); add("idea") }
+                            putJsonArray("enum") { add(OPEN); add(DONE); add("cancelled"); add("idea") }
                         }
                     }
                     putJsonArray("required") { add("task"); add("line"); add("outcome"); add("status") }

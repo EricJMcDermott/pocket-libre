@@ -33,12 +33,14 @@ import org.pocketlibre.todotest.core.Failure
 import org.pocketlibre.todotest.core.Language
 import org.pocketlibre.todotest.core.Marks
 import org.pocketlibre.todotest.core.PartResult
+import org.pocketlibre.todotest.core.Repeat
 import org.pocketlibre.todotest.core.Run
 import org.pocketlibre.todotest.core.Scores
 import org.pocketlibre.todotest.core.Suggestion
 import org.pocketlibre.todotest.core.Transcript
 import org.pocketlibre.todotest.core.Trouble
 import org.pocketlibre.todotest.core.Vitals
+import org.pocketlibre.todotest.core.edit
 import org.pocketlibre.todotest.core.run
 import org.pocketlibre.todotest.core.transcript
 import org.pocketlibre.todotest.data.Draft
@@ -134,6 +136,13 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
         b = Marks.right(b, "q", "q-0", "4")
         b = Marks.right(b, "gi", "gi-0", "5")
         b = Marks.missed(b, "k", "Fliesenleger nach einem Termin fragen", 1, "6")
+        b = b.edit("g") {
+            it.copy(
+                done = listOf(Suggestion("g-done-0", "Fliesen bestellen", 1), Suggestion("g-done-1", "Zwei helle Fliesenmuster vom Baumarkt holen", 7)),
+                repeat = Repeat(3, 1, 1, true),
+            )
+        }
+        b = Marks.wrong(b, "g", "g-done-0")
         b = Marks.checked(Marks.checked(b, "k", true), "w", true)
         b
     }
@@ -201,6 +210,10 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
 
     @Test fun run() = shot("10-run") { RunScreen(book.run("g")!!.let { r -> r.copy(suggestions = r.suggestions.map { if (it.id == "g-2") it.copy(verdict = null, truth = null) else it }) }, book.transcript("k")!!, book, null, RunActions()) }
     @Test fun runBottom() = shot("11-run-bottom", scroll(6)) { RunScreen(book.run("g")!!, book.transcript("k")!!, book, null, RunActions()) }
+    @Test fun runDone() = shot("22-run-done", scroll(4)) { RunScreen(book.run("g")!!, book.transcript("k")!!, book, null, RunActions()) }
+    @Test fun repeatOffer() = shot("23-repeat-offer", scroll(11)) { RunScreen(book.run("g")!!.copy(repeat = null), book.transcript("k")!!, book, null, RunActions()) }
+    @Test fun repeating() = shot("24-repeating", scroll(11)) { RunScreen(book.run("g")!!, book.transcript("k")!!, book, Going("g", Wanted("k", gemma, Chip.GPU, "g"), Chip.GPU, false, 1, 3, 0), RunActions()) }
+    @Test fun repeatDiffers() = shot("25-repeat-differs", scroll(11)) { RunScreen(book.run("g")!!.copy(repeat = Repeat(3, 3, 1, false)), book.transcript("k")!!, book, null, RunActions()) }
     @Test fun runFallback() = shot("12-run-fallback") { RunScreen(book.run("q")!!, book.transcript("k")!!, book, null, RunActions()) }
     @Test fun runEmpty() = shot("13-run-empty") { RunScreen(book.run("gw")!!, book.transcript("w")!!, book, null, RunActions()) }
     @Test fun runGoing() = shot("14-run-going") {

@@ -29,7 +29,14 @@ class AnswerTest {
 
     @Test fun `only what is still open becomes a to-do`() {
         val answer = read("""{"todos":[{"task":"A","line":"s10","status":"done"},{"task":"B","line":"s11","status":"cancelled"},{"task":"C","line":"s12","status":"idea"},{"task":"D","line":"s13","status":"open"}]}""")
-        assertEquals(Answer(listOf(Todo("D", 13)), emptyList()), answer)
+        assertEquals(Answer(listOf(Todo("D", 13)), emptyList(), done = listOf(Todo("A", 10))), answer)
+    }
+
+    @Test fun `what is called done is kept apart, without counting as a fault when it is unusable`() {
+        val answer = read("""{"todos":[{"task":"A","line":"s99","status":"done"},{"task":" ","line":"s10","status":"done"},{"task":"Write to the caretaker about the heating","line":"s11","status":"done"},{"task":"B","line":"s12","status":"done"}]}""")
+        assertEquals(Answer(emptyList(), emptyList(), listOf(Todo("B", 12))), answer)
+        val open = listOf(Todo("Kuchen am Freitag backen", 30))
+        assertEquals("open in one part and done in the next is shown once", listOf(Todo("Rechnung zahlen", 30)), Merger.done(listOf(Todo("Kuchen backen am Freitag", 30), Todo("Rechnung zahlen", 30), Todo("Rechnung zahlen", 31)), open))
     }
 
     @Test fun `a to-do copied from the examples is dropped unless the transcript speaks of it`() {

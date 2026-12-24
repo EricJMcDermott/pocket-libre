@@ -13,7 +13,8 @@ data class Todo(val task: String, val line: Int)
 @Serializable
 enum class Fault { NOT_JSON, CUT_OFF, UNKNOWN_LINE, EMPTY_TASK, COPIED_EXAMPLE }
 
-data class Answer(val todos: List<Todo>, val faults: List<Fault>)
+/** [done] is what the model named but called finished. Sometimes it is wrong about that. */
+data class Answer(val todos: List<Todo>, val faults: List<Fault>, val done: List<Todo> = emptyList())
 
 object AnswerReader {
     private val json = Json { isLenient = true }
@@ -31,6 +32,7 @@ object AnswerReader {
             ?: return Answer(emptyList(), listOf(Fault.NOT_JSON))
         val known = part.lines.mapTo(HashSet()) { it.number }
         val todos = mutableListOf<Todo>()
+        val done = mutableListOf<Todo>()
         val faults = mutableListOf<Fault>()
         if (whole == null) faults += Fault.CUT_OFF
         for (item in items) {
@@ -40,7 +42,8 @@ object AnswerReader {
                 ?.let { lineNumber.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }
             val status = (fields?.get("status") as? JsonPrimitive)?.contentOrNull
             when {
-                // Naming what is done or dropped keeps the model from calling it a to-do; it is of no further use.
+                status == Prompt.DONE -> if (line in known && task.any { it.isLetter() } && (task !in Prompt.exampleTasks || mentions(part, task))) done += Todo(task, line!!)
+                // Naming what is dropped or just an idea keeps the model from calling it a to-do; it is of no further use.
                 status != null && status != Prompt.OPEN -> Unit
                 line == null || line !in known -> faults += Fault.UNKNOWN_LINE
                 task.none { it.isLetter() } -> faults += Fault.EMPTY_TASK
@@ -48,7 +51,7 @@ object AnswerReader {
                 else -> todos += Todo(task, line)
             }
         }
-        return Answer(todos, faults)
+        return Answer(todos, faults, done)
     }
 
     /** An answer that ran into the length limit still has whole items before the torn one. */
@@ -92,6 +95,9 @@ object Merger {
         }
         return kept
     }
+
+    /** What the model called done, without anything it also listed as open. */
+    fun done(done: List<Todo>, open: List<Todo>) = merge(done).filter { item -> open.none { same(it, item) } }
 
     private fun same(a: Todo, b: Todo): Boolean {
         val distance = kotlin.math.abs(a.line - b.line)

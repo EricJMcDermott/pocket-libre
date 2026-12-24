@@ -194,6 +194,7 @@ class MainActivity : ComponentActivity() {
                             checked = { on -> change { Marks.checked(it, transcript.id, on) } },
                             addMissed = { go("lines:${transcript.id}") },
                             again = { chip -> run(transcript.id, listOf(org.pocketlibre.todotest.core.Models.of(run.model)), chip); path = listOf(TRANSCRIPTS, "transcript:${transcript.id}") },
+                            repeat = { askForNotifications(); app.run(listOf(Wanted(transcript.id, run.model, run.chip, repeatOf = run.id))) },
                             stop = app.runner::stop,
                             open = { path = path.dropLast(1) + "run:$it" },
                             delete = { back(); change { Marks.removeRun(it, id) } },

@@ -22,6 +22,7 @@ object Icons {
         }.build()
 
     val Back = line("back", "M19,12H5.5M11,6l-6,6l6,6")
+    val Add = line("add", "M12,5.500v13M5.500,12h13")
     val Close = line("close", "M6,6l12,12M18,6L6,18")
     val Library = line("library", "M4.5,9.5v5M8.3,6.5v11M12,9v6M15.7,4.5v15M19.5,9.5v5")
     val Tasks = line("tasks", "M12,3.8a8.2,8.2 0,1 1,0 16.4a8.2,8.2 0,1 1,0 -16.4zM8.3,12.3l2.5,2.5l4.9,-5.2")

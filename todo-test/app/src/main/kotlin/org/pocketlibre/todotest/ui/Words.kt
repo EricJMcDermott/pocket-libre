@@ -2,6 +2,7 @@ package org.pocketlibre.todotest.ui
 
 import org.pocketlibre.todotest.core.Failure
 import org.pocketlibre.todotest.run.Going
+import org.pocketlibre.todotest.core.Repeat
 import org.pocketlibre.todotest.core.Run
 import org.pocketlibre.todotest.core.Trouble
 import org.pocketlibre.todotest.core.Verdict
@@ -40,7 +41,17 @@ object Words {
 
     fun failure(failure: Failure) = if (failure.kind == Trouble.INTERRUPTED) "The run was interrupted" else "The ${failure.chip} ${trouble(failure.kind)}"
 
-    fun going(going: Going) = if (going.loading) "Loading on the ${going.chip}" else "Part ${going.part + 1} of ${going.parts} on the ${going.chip}"
+    fun going(going: Going) = if (going.wanted.repeatOf != null) (if (going.loading) "Loading to repeat on the ${going.chip}" else "Repeating part ${going.part + 1} of ${going.parts} on the ${going.chip}") else if (going.loading) "Loading on the ${going.chip}" else "Part ${going.part + 1} of ${going.parts} on the ${going.chip}"
+
+    fun repeat(repeat: Repeat): String {
+        val tried = if (repeat.parts == 1) "" else " in all ${repeat.parts} parts"
+        return when {
+            repeat.failure != null -> "${failure(repeat.failure!!)} on the repeat."
+            repeat.identical -> "Same answer, word for word$tried."
+            repeat.sameTodos -> "Same to-dos, but other wording in ${repeat.parts - repeat.same} of ${count(repeat.parts, "part")}."
+            else -> "A different answer in ${repeat.parts - repeat.same} of ${count(repeat.parts, "part")}."
+        }
+    }
 
     fun state(run: Run): String {
         val open = run.suggestions.count { it.verdict == null }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import org.pocketlibre.todotest.core.Book
 import org.pocketlibre.todotest.core.Failure
+import org.pocketlibre.todotest.core.SaidDone
 import org.pocketlibre.todotest.core.Trouble
 import java.io.File
 
@@ -24,7 +25,7 @@ class Desk(file: File, scope: CoroutineScope) {
     val book: StateFlow<Book>
 
     init {
-        books = MutableStateFlow(settle(read()))
+        books = MutableStateFlow(settle(SaidDone.fill(read())))
         book = books.asStateFlow()
         // Compared with what was read, not counted: a change can come before this has started to listen.
         val known = books.value
