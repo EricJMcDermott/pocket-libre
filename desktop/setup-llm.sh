@@ -135,6 +135,7 @@ main() {
 
   if [ -n "$remove" ]; then
     if [ -x "$PROGRAM/python/bin/python3" ]; then companion llm stop > /dev/null || true; fi
+    pkill -f "$LLM/bin/llama-server" 2> /dev/null || true
     rm -rf "$LLM"
     echo "The offline model is removed. Your notes and summaries stay."
     return
