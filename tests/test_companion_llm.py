@@ -592,6 +592,10 @@ def test_terminal_without_a_running_companion(tmp_path, capsys):
     assert llm_cli.main(["status"], tmp_path) == 0
     assert "not set up" in capsys.readouterr().out
     assert llm_cli.main(["start"], tmp_path) == 1
+    assert "isn't set up" in capsys.readouterr().out
+    install(tmp_path)
+    assert llm_cli.main(["start"], tmp_path) == 1
+    assert "isn't running" in capsys.readouterr().out
 
 
 # -- Setup --

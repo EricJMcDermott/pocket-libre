@@ -137,6 +137,9 @@ def show(status: dict) -> None:
 
 
 def switch(home: Path, action: str) -> int:
+    if action == "start" and not Config.load(home / "llm"):
+        print("The offline model isn't set up on this Mac.")
+        return 1
     status = net.ask_running(home, "/local/llm", {"action": action})
     if status is None:
         if action == "status":
