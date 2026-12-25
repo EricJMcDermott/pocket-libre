@@ -358,6 +358,7 @@ class Offline:
         self._config()
         key = hashlib.sha256(json.dumps([device, language, want, [(x.id, x.speaker, x.text) for x in lines]]).encode()).hexdigest()
         with self.changed:
+            self._refuse_when_closing()
             now = time.monotonic()
             self.jobs = {i: j for i, j in self.jobs.items() if not j.over or now - j.ended < KEEP_SECONDS}
             # Asked again after a lost answer. The model always writes the same, so there's no need to run it twice.
@@ -383,7 +384,14 @@ class Offline:
                 if left <= 0:
                     break
                 self.changed.wait(left)
+            if job.state != "done":
+                self._refuse_when_closing()
             return self._view(job)
+
+    def _refuse_when_closing(self) -> None:
+        """A job that ends because the companion closes hasn't failed: the phone asks again when it is back."""
+        if self.closing:
+            raise LlmError("Pochette is closing on the Mac.", 503)
 
     def cancel(self, device: str, job_id: str) -> dict | None:
         with self.changed:

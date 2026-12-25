@@ -18,7 +18,7 @@ import pytest
 from test_companion import browser, pair, phone
 
 from pocket_libre.companion import llm, llm_cli, net, summarize
-from pocket_libre.companion.llm import Config, Offline
+from pocket_libre.companion.llm import Config, LlmError, Offline
 from pocket_libre.companion.server import Hub
 from pocket_libre.companion.summarize import (
     AnswerError,
@@ -399,6 +399,17 @@ def test_stopping_fails_what_was_waiting_and_leaves_the_queue_usable(tmp_path, o
         assert (j["state"], j["error"]) == ("failed", "The offline model was stopped on the Mac.")
     assert offline.status()["state"] == "stopped"
     assert finish(offline, "p", offline.submit("p", body("again")))["state"] == "done"
+
+
+def test_closing_is_not_a_failure_so_the_phone_asks_again(tmp_path, offline):
+    done, slow = (offline.submit("p", body(t)) for t in ("first", "SLOW"))
+    until(lambda: len(prompts(tmp_path)) == 3)
+    offline.close()
+    assert offline.follow("p", done["id"])["state"] == "done"
+    for ask in (lambda: offline.follow("p", slow["id"]), lambda: offline.submit("p", body("next"))):
+        with pytest.raises(LlmError) as e:
+            ask()
+        assert e.value.status == 503
 
 
 def test_a_crash_fails_one_job_and_not_the_next(offline):
