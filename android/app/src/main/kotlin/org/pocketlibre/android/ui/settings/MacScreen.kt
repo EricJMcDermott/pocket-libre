@@ -47,6 +47,7 @@ import org.pocketlibre.android.ui.common.ToggleRow
 import org.pocketlibre.android.ui.common.TopBar
 import org.pocketlibre.android.ui.theme.Pocket
 import org.pocketlibre.android.ui.theme.Type
+import org.pocketlibre.core.sync.HubLlm
 
 enum class MacStep { INTRO, SCAN, TYPE, WAITING, PAIRED }
 
@@ -60,6 +61,8 @@ data class MacView(
     val audio: Boolean = false,
     val conflicts: Int = 0,
     val problem: String? = null,
+    /** The model on the Mac; null as long as nothing is known about it. */
+    val llm: HubLlm? = null,
 )
 
 interface MacActions {
@@ -73,10 +76,11 @@ interface MacActions {
     fun unpair() {}
     fun conflicts() {}
     fun dismiss() {}
-    fun sendCommand() {}
+    /** With [offline], the line also sets up the model that writes summaries. */
+    fun sendCommand(offline: Boolean = false) {}
 }
 
-const val INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/cursor/android-companion-app-c675/desktop/install.sh | bash"
+const val INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/claude/confident-turing-v42gpu/desktop/install.sh | bash"
 
 @Composable
 fun MacScreen(state: MacView, actions: MacActions, camera: @Composable (Modifier, (String) -> Unit) -> Unit) {
@@ -125,7 +129,7 @@ private fun Intro(state: MacView, actions: MacActions) {
     Problem(state, actions)
     SectionLabel("On your Mac")
     Text("Pochette is installed with one line. Send it to yourself, then paste it into Terminal on the Mac.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
-    LinkRow("Send the line to my Mac", actions::sendCommand)
+    LinkRow("Send the line to my Mac", { actions.sendCommand() })
     Text("It opens in your browser. Click “Connect a phone” there and a code appears.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
     SectionLabel("On this phone")
     ButtonColumn(Modifier.padding(top = 4.dp)) {
@@ -172,6 +176,7 @@ private fun Paired(state: MacView, actions: MacActions) {
     SectionLabel("What goes to your Mac")
     Text("Titles, transcripts, speaker names, notes, marked moments, tasks and summaries, whenever both are open on the same WiFi. Your Anthropic key and the key to your Pocket never leave this phone.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
     ToggleRow("The audio too", state.audio, actions::setAudio, Modifier.padding(top = 8.dp), detail = "Also gives you a second copy of your recordings")
+    state.llm?.let { Offline(it, actions) }
     LinkRow("Disconnect from this Mac", { ending = true }, color = c.danger, chevron = false)
     if (ending) Sheet({ ending = false }, "Disconnect ${state.name}?") {
         Text("What's already on your Mac stays there, and everything here stays here. They just stop talking to each other.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
@@ -179,5 +184,18 @@ private fun Paired(state: MacView, actions: MacActions) {
             PrimaryButton("Stay connected", { ending = false }, Modifier.fillMaxWidth())
             QuietButton("Disconnect", { ending = false; actions.unpair() }, Modifier.fillMaxWidth(), color = c.danger)
         }
+    }
+}
+
+@Composable
+private fun Offline(llm: HubLlm, actions: MacActions) {
+    val c = Pocket.colors
+    SectionLabel("Summaries on your Mac")
+    if (llm.installed) {
+        Text("${llm.model ?: "A model on your Mac"} writes summaries and to-dos there, and nothing goes to the internet. Open a recording and tap “Summarise on your Mac”.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
+        if (llm.problem != null) Notice("Last time: ${llm.problem}", Modifier.padding(horizontal = Pocket.margin).padding(top = 12.dp))
+    } else {
+        Text("Your Mac can write summaries and to-dos itself, without the internet. It needs 16 GB of memory and about 13 GB of free disk space.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
+        LinkRow("Send the setup line to my Mac", { actions.sendCommand(offline = true) })
     }
 }

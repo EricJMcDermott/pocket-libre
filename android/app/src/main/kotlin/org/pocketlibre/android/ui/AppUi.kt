@@ -372,6 +372,9 @@ private fun DetailRoute(graph: Graph, nav: NavHostController, id: String, at: Lo
         override fun summarize() { if (graph.prefs.settings.value.hasAiKey) m.planSummary() else nav.to("claude") }
         override fun stopSummary() = m.stopSummary()
         override fun dismissSummaryProblem() = m.dismissSummaryProblem()
+        override fun summarizeOnMac() = m.summarizeOnMac()
+        override fun stopOnMac() = m.stopOnMac()
+        override fun dismissMacProblem() = m.dismissMacProblem()
         override fun take(entries: List<SummaryEntry>) = m.take(entries)
         override fun transcribe() { if (state.complete) again = true else m.transcribe() }
         override fun identifySpeakers() = m.identifySpeakers()
@@ -568,8 +571,8 @@ private fun MacRoute(graph: Graph, nav: NavHostController) {
         override fun unpair() = m.unpair()
         override fun conflicts() { settling = true }
         override fun dismiss() = m.dismiss()
-        override fun sendCommand() {
-            val text = "Pochette for the Mac. Open Terminal, paste this line and press Return:\n\n$INSTALL_COMMAND"
+        override fun sendCommand(offline: Boolean) {
+            val text = "Pochette for the Mac. Open Terminal, paste this line and press Return:\n\n$INSTALL_COMMAND" + if (offline) " -s -- --with-llm" else ""
             runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)) }
         }
     }) { modifier, onCode -> QrCamera(modifier, onCode) }

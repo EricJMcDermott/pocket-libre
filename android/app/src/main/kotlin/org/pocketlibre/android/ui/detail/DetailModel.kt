@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.pocketlibre.android.Graph
 import org.pocketlibre.android.ai.Assistant
+import org.pocketlibre.android.ai.AtMac
 import org.pocketlibre.android.ai.SendPlan
 import org.pocketlibre.android.ai.Summarizing
 import org.pocketlibre.android.data.BookmarkRow
@@ -35,6 +36,7 @@ import org.pocketlibre.android.ui.common.Words
 import org.pocketlibre.android.ui.library.remove
 import org.pocketlibre.android.ui.library.taskActions
 import org.pocketlibre.android.ui.tasks.TaskItem
+import org.pocketlibre.core.sync.LlmJob
 import org.pocketlibre.core.text.Clock
 
 private const val PARAGRAPH = 600
@@ -85,11 +87,21 @@ internal fun brief(s: SummaryRow, tasks: List<TaskRow>, times: Map<String, Long>
     val offered = actions.mapNotNull { it.segmentId }.groupingBy { it }.eachCount()
     val left = actions.filter { e -> tasks.none { sameWords(it.text, e.text) } && (e.segmentId == null || (spoken[e.segmentId] ?: 0) < offered.getValue(e.segmentId)) }
     val points = (entries(s.decisions) + entries(s.questions, true)).distinctBy { it.text }.filter { p -> actions.none { sameWords(it.text, p.text) } }
-    return SummaryView(s.recap, points, left, outdated)
+    return SummaryView(s.recap, points, left, outdated, onMac = !s.model.startsWith("claude"))
 }
 
 private data class Text(val recording: Recording?, val segments: List<SegmentRow>, val speakers: List<SpeakerRow>, val summary: SummaryRow?)
-private data class Around(val marks: List<BookmarkRow>, val tasks: List<TaskRow>, val jobs: List<JobRow>, val summarizing: Summarizing, val conflicts: Int)
+private data class Around(val marks: List<BookmarkRow>, val tasks: List<TaskRow>, val jobs: List<JobRow>, val writers: Writers, val conflicts: Int)
+private data class Writers(val claude: Summarizing, val mac: AtMac?, val macReady: Boolean)
+
+internal fun describe(m: AtMac): String = when {
+    m.state == LlmJob.QUEUED && m.ahead > 0 -> if (m.ahead == 1) "Your Mac has one more to finish first" else "Your Mac has ${m.ahead} more to finish first"
+    m.state == LlmJob.QUEUED -> "Waiting for your Mac"
+    m.state == LlmJob.LOADING -> "Your Mac is getting ready"
+    // Up to two steps are the summary and the to-dos; more mean that the recording was split.
+    m.steps > 2 -> "Your Mac is writing, part ${(m.step + 1).coerceAtMost(m.steps)} of ${m.steps}"
+    else -> "Your Mac is writing"
+}
 
 @OptIn(FlowPreview::class)
 class DetailModel(private val graph: Graph, val id: String, private val at: Long?) : ViewModel() {
@@ -108,8 +120,9 @@ class DetailModel(private val graph: Graph, val id: String, private val at: Long
         val own = links.filter { it.recordingId == id }.mapTo(HashSet()) { it.tagId }
         all.map { Tag(it.id, it.name, it.id in own) }
     }
+    private val writers = combine(graph.assistant.summarizing, graph.macSummaries.writing, graph.desktop.status) { claude, mac, status -> Writers(claude, mac[id], status.llm?.installed == true) }
     private val around = combine(
-        dao.bookmarksFlow(id), dao.tasksFlow(id), library.jobs.ofRecording(id), graph.assistant.summarizing, library.sync.conflicts().map { all -> all.count { it.recordingId == id } }, ::Around,
+        dao.bookmarksFlow(id), dao.tasksFlow(id), library.jobs.ofRecording(id), writers, library.sync.conflicts().map { all -> all.count { it.recordingId == id } }, ::Around,
     )
     val state: StateFlow<DetailState?> = combine(texts, around, graph.prefs.settings, tags) { t, a, settings, tags -> t.recording?.let { r -> build(r, t, a, settings.language).copy(tags = tags) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -137,7 +150,7 @@ class DetailModel(private val graph: Graph, val id: String, private val at: Long
         val times = t.segments.associate { it.id to it.startMs }
         val job = a.jobs.firstOrNull { it.active } ?: a.jobs.firstOrNull { it.state == JobRow.FAILED }
         val summary = t.summary?.let { brief(it, a.tasks, times, it.revision != r.revision) }
-        val mine = a.summarizing.takeIf { it.recordingId == id }
+        val mine = a.writers.claude.takeIf { it.recordingId == id }
         val language = r.language ?: general
         return DetailState(
             id = id, title = r.title, meta = "${Words.full(r.startedAt)} · ${Words.length(r.durationMs)}", durationMs = r.durationMs, positionMs = r.positionMs, note = r.note,
@@ -148,6 +161,7 @@ class DetailModel(private val graph: Graph, val id: String, private val at: Long
             summary = summary,
             summarizing = mine?.takeIf { it.running }?.let { it.step to it.steps },
             summaryProblem = mine?.failure?.let(Assistant::explain),
+            macReady = a.writers.macReady, onMac = a.writers.mac?.takeIf { it.problem == null }?.let(::describe), macProblem = a.writers.mac?.problem,
             work = job?.let { work(it) },
             silent = r.silent, complete = r.transcriptComplete, local = r.keepLocal,
             spoken = (r.spoken ?: general).takeIf { it.isNotEmpty() }?.let(Words::language).orEmpty(),
@@ -229,6 +243,9 @@ class DetailModel(private val graph: Graph, val id: String, private val at: Long
     fun summarize(plan: SendPlan) { consent.value = null; graph.assistant.summarize(plan) }
     fun stopSummary() = graph.assistant.stopSummary()
     fun dismissSummaryProblem() = graph.assistant.dismissSummaryFailure()
+    fun summarizeOnMac() = graph.macSummaries.summarize(id)
+    fun stopOnMac() = graph.macSummaries.stop(id)
+    fun dismissMacProblem() = graph.macSummaries.dismiss(id)
     fun take(entries: List<SummaryEntry>) = go { entries.forEach { library.addTask(it.text, id, it.segmentId, it.timeMs) } }
 
     suspend fun export(kind: ExportKind): Export = exports.make(id, kind)

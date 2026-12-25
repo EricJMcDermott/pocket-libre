@@ -130,6 +130,7 @@ class MacModel(private val graph: Graph) : ViewModel() {
             },
             pending = pending, audio = s.syncAudio, conflicts = conflicts.size,
             problem = p.problem ?: if (mac.state == MacState.REVOKED && !paired) "Your Mac ended the connection. Scan a new code to connect again." else mac.problem?.takeIf { paired },
+            llm = mac.llm,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MacView())
 

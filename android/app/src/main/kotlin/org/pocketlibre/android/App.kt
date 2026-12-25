@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.pocketlibre.android.ai.Assistant
+import org.pocketlibre.android.ai.MacSummaries
 import org.pocketlibre.android.asr.MediaDecoder
 import org.pocketlibre.android.asr.ModelSource
 import org.pocketlibre.android.asr.SherpaDiarizer
@@ -78,6 +79,7 @@ class Graph(val context: Context, val radio: Radio = AndroidRadio(context)) {
     )
     val assistant = Assistant(scope, library, prefs)
     val desktop = DesktopSync(scope, library, files, prefs)
+    val macSummaries = MacSummaries(scope, library, prefs::hub)
 
     /** Short messages and places to go, for whichever screen is showing. */
     val events = MutableSharedFlow<Event>(extraBufferCapacity = 8)
