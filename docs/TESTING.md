@@ -19,7 +19,8 @@ Pochette 1.2.0, December 2026.
 | Protocol | **Pass** simulated | Split and doubled packets, incomplete lists, truncated files, lost connections, silent connections, stalls, cancelling, firmware 1.7 and 1.8 WiFi limits, a refused key, deleting. Duplicate packets, a full queue and a missing WiFi end marker go through the real download code. *Not run: 1.2.0 with a real Pocket.* |
 | Cloud | **Pass** simulated | Streaming, wrong key, 429, truncation, made-up references, cancelling, against a mock server. Recordings marked private send nothing, and no audio is ever in a request. *Not run: a real request.* |
 | Sync | **Pass** on Linux | The app's client against the real companion over TLS: pairing, declining, a wrong certificate, unpairing on either side, duplicate operations, edits on both sides, restarts. The companion was installed with the published command and used in Chrome. *Not run: a Mac, Safari, a phone.* |
-| Screens | **Pass** rendered | 64 screens in five variants: Pixel 8 light and dark, a small phone light and dark, and large text. *Not run: a real display, scrolling smoothness, the keyboard over the screen.* |
+| Offline model | **Partly** | On Linux: see [below](#summaries-from-the-mac). *Not run: any of it on a Mac, or from a phone.* |
+| Screens | **Pass** rendered | 71 screens in five variants: Pixel 8 light and dark, a small phone light and dark, and large text. *Not run: a real display, scrolling smoothness, the keyboard over the screen.* |
 
 ## The three problems from the Pixel 8
 
@@ -49,6 +50,33 @@ Android can refuse to let work go on in the background, or end it. In both cases
 transcribing pauses and fetching stops, and the app says so. `ServicesTest`
 refuses and ends the services through Robolectric; what a Pixel really does with
 a long transcription can only be seen on one.
+
+## Summaries from the Mac
+
+Not yet in a release. On a four-core server with 16 GB and AVX2, with the scripts
+run by bash 3.2, the version macOS has:
+
+- `install.sh --with-llm` built `llama-server`, downloaded the 10.7 GB from
+  Hugging Face, went on at 2.9 GB after being interrupted, and checked the
+  SHA-256. Setting up again, removing and uninstalling left the notes in place.
+- Two paired clients sent three transcripts at once over TLS. They were written
+  one after the other, 25 to 50 seconds each, each in its own language.
+- A transcript of 210 lines was split: 11 minutes in six steps, and every to-do
+  still pointed at a real line.
+- After the idle time `llama-server` was gone. It took 10.8 GB while loaded.
+
+| Transcript | Time | To-dos |
+| --- | --- | --- |
+| Italian memo | 47 s | 4 |
+| German move | 71 s | 7, of which 4 open |
+| Italian chat, English lecture, German interview | 44 to 49 s | none, as it should be |
+
+With so small a file, a sentence can come out wrong: the summary of the German
+interview ended in one that made no sense.
+
+The app's client runs against the real companion with a stand-in for the model
+(`tests/fake_llama_server.py`): waiting in line, stopping, a companion that is
+started again, unpairing, a crash, nonsense as an answer, a taken port.
 
 ## Speech
 
@@ -156,6 +184,9 @@ cd .. && pip install --no-deps -e . && pip install -r requirements-test.txt && p
 `speechDir` holds `<name>.wav` (16 kHz, mono) and `<name>.json` with `text`,
 `language` and, for dialogues, `turns` as `[start ms, end ms, voice]`. Tests
 whose file is missing are skipped; `RealSpeechTest` lists the names.
+
+Results after adding the offline model: **522 passed, 15 skipped**, lint without
+errors, **513** Python tests passed, `ruff` clean.
 
 Results for 1.2.0: **478 passed, 15 skipped** (the ones that need the real
 models, run separately above), lint without errors, **441** Python tests passed,

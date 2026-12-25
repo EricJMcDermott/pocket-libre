@@ -72,7 +72,7 @@ Works with macOS 10.15 or newer. A MacBook from 2014 can have macOS 11 Big Sur.
    Return). Paste this line and press Return:
 
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/cursor/android-companion-app-c675/desktop/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/claude/confident-turing-v42gpu/desktop/install.sh | bash
    ```
 
    It needs no password and no other software. After a minute Pochette opens in
@@ -93,13 +93,50 @@ choose.
 To update, paste the same line again. To remove the program and keep the notes:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/cursor/android-companion-app-c675/desktop/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/claude/confident-turing-v42gpu/desktop/install.sh | bash -s -- --uninstall
 ```
+
+### Summaries on the Mac (optional)
+
+The Mac can write summaries and to-dos itself, with Qwen3.5 35B-A3B. No account,
+no key, and the transcript stays on your WiFi.
+
+It needs macOS 11, 16 GB of memory and 13 GB of free disk space. Intel Macs need
+a processor with AVX2, as in the 2014 MacBook Pro. Paste into **Terminal**:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/claude/confident-turing-v42gpu/desktop/install.sh | bash -s -- --with-llm
+```
+
+If Apple's Command Line Tools are missing, a window offers them. Install them,
+then paste the line again. It builds `llama-server` and downloads the model
+(10.7 GB). After an interruption, paste it again: the download goes on where it
+stopped.
+
+On the phone, open a recording and tap **Summarise on your Mac**. Your Mac works
+on one recording at a time; others wait. You can leave the app meanwhile. German,
+Italian and English are tested. To-dos link to the line where they were said.
+Summaries can contain mistakes, so check what matters in the transcript.
+
+The model takes about 12 GB of memory. It loads when a recording needs it and is
+unloaded after three minutes without work. With 16 GB, close large programs
+first. **Offline AI** in Pochette on the Mac shows its state, loads it and stops
+it. So does Terminal:
+
+```bash
+cd ~/Library/Application\ Support/Pocket\ Libre/program
+./llm status        # or start, stop, remove
+./llm setup --idle-seconds 600 --port 8750
+```
+
+`remove` deletes the model and keeps your notes. Updating Pochette keeps the
+model.
 
 ## 5. Claude (optional)
 
 Everything above works without it. With it you get summaries and can ask
-questions. It's the only part that uses the internet, and only when you tap.
+questions. Once everything is installed, it's the only part that uses the
+internet, and only when you tap.
 
 1. Open [console.anthropic.com](https://console.anthropic.com) and sign in. Add
    a little credit under **Billing**.
@@ -109,7 +146,8 @@ questions. It's the only part that uses the internet, and only when you tap.
 The transcript you choose is sent to Anthropic. Never the audio, your notes or
 other recordings. You see what is sent before it goes. A recording can be kept
 out for good: open it, **⋮**, **Never send to Claude**. The key is encrypted on
-the phone and never goes to the Mac.
+the phone and never goes to the Mac. Such a recording can still be summarised
+on your Mac.
 
 ## 6. Storage
 
@@ -146,5 +184,8 @@ you change phones or uninstall the app.
 | Fast transfer over WiFi fails | Pochette goes on over Bluetooth by itself. |
 | Your phone was replaced or the app removed | The new app has no key for the Pocket. It has to be reset with its button, which can erase it. |
 | The Mac doesn't answer | Same WiFi? Pochette open on the Mac? Python allowed in the Mac's firewall settings? |
+| The Mac doesn't offer summaries | **Settings**, **Your Mac** on the phone says whether the model is set up. |
+| "Memory ran out" | Close browsers and other large programs on the Mac, then tap **Try again**. |
+| Another program uses port 8740 | On the Mac: `./llm setup --port 8750` in the folder above. |
 | The app closed by itself | Open **Settings**. At the bottom, **Copy last crash log** appears. Paste it into a message to whoever helps you. It holds technical lines, no recordings and no notes, and is sent nowhere by itself. |
 | "App not installed" during an update | The file is damaged or signed by somebody else. Download it again. Don't uninstall the old app to get past this: that deletes its recordings. |
