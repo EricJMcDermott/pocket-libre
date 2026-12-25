@@ -8,11 +8,10 @@ import os
 import signal
 import sys
 import time
-import urllib.error
-import urllib.request
 import webbrowser
 from pathlib import Path
 
+from . import llm_cli, net
 from .server import BROWSER_PORT, PHONE_PORT, Hub
 
 
@@ -26,14 +25,8 @@ def default_home() -> Path:
 
 def running(home: Path) -> str | None:
     """A one-time address for the copy that is already running, if there is one."""
-    try:
-        state = json.loads((home / "running.json").read_text())
-        request = urllib.request.Request(f"http://127.0.0.1:{state['port']}/local/open", data=b"{}", headers={"X-Launch": state["secret"]})
-        # Straight to this computer, whatever proxy is set.
-        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=3) as r:
-            return f"http://127.0.0.1:{state['port']}/#enter={json.load(r)['token']}"
-    except (OSError, ValueError, KeyError, urllib.error.URLError):
-        return None
+    answer = net.ask_running(home, "/local/open", {})
+    return f"http://127.0.0.1:{answer['port']}/#enter={answer['token']}" if answer else None
 
 
 def show(url: str, browser: bool) -> None:
@@ -42,7 +35,9 @@ def show(url: str, browser: bool) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(prog="pocket-libre-companion", description="Your notes from the phone, on this computer.")
+    if sys.argv[1:2] == ["llm"]:
+        return llm_cli.main(sys.argv[2:], default_home())
+    parser = argparse.ArgumentParser(prog="pocket-libre-companion", description="Your notes from the phone, on this computer.", epilog="The offline model has its own commands: see `llm --help`.")
     parser.add_argument("--home", type=Path, default=default_home(), help="where notes are kept")
     parser.add_argument("--phone-port", type=int, default=PHONE_PORT)
     parser.add_argument("--browser-port", type=int, default=BROWSER_PORT)

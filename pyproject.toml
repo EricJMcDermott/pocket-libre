@@ -84,7 +84,7 @@ asyncio_mode = "auto"
 [tool.setuptools.packages.find]
 where = ["src"]
 
-# The web UI is a static asset, not a module, so it needs to be declared
-# explicitly or the wheel ships without it and `pocket-libre web` 500s.
+# The web UI and the prompts aren't modules, so they need to be declared
+# explicitly or the wheel ships without them and `pocket-libre web` 500s.
 [tool.setuptools.package-data]
-pocket_libre = ["web/static/*", "companion/static/*"]
+pocket_libre = ["web/static/*", "companion/static/*", "companion/prompts/*"]

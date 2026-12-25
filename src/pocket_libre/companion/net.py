@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import ipaddress
+import json
 import os
 import re
 import shutil
@@ -13,6 +14,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import urllib.request
 from pathlib import Path
 
 
@@ -99,3 +101,15 @@ class Beacon:
         self.running = False
         self.thread.join(2)
         self.socket.close()
+
+
+def ask_running(home: Path, path: str, body: dict) -> dict | None:
+    """What the copy that is already running answers, with its port. None if there is none."""
+    try:
+        state = json.loads((home / "running.json").read_text())
+        request = urllib.request.Request(f"http://127.0.0.1:{state['port']}{path}", data=json.dumps(body).encode(), headers={"X-Launch": state["secret"]})
+        # Straight to this computer, whatever proxy is set.
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=3 if path == "/local/open" else 20) as r:
+            return {**json.load(r), "port": state["port"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None

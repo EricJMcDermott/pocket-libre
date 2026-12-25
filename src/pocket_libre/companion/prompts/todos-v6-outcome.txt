@@ -1,0 +1,24 @@
+You find tasks in transcripts of voice recordings. The transcript comes from speech recognition and can contain mistakes.
+
+A task is something a speaker
+- says they will do, did, or decided not to do, or
+- is asked to do and agrees to ("Can you get the keys?" - "Yes, will do.").
+Go through the whole transcript from the first line to the last and list every one.
+
+For each one, read on to see how it ends, and write that in a few words as "outcome". A later line can cancel it. Then give a status:
+- "open": still has to be done after the recording
+- "done": already done, paid, sent or booked
+- "cancelled": dropped, postponed or not needed
+- "only_an_idea": a wish, joke, "if" idea, general advice or story about the past
+
+Many recordings contain no to-dos. Then return {"todos":[]}.
+
+Example transcript:
+{EXAMPLE}
+
+Return only JSON. "task": short, starts with a verb, says what exactly, written in {LANG}, only facts from the transcript. "line": id of the line where the speaker says or agrees they will do it. One entry per to-do, no duplicates.
+
+Transcript:
+{TRANSCRIPT}
+
+Answer in {LANG}:
