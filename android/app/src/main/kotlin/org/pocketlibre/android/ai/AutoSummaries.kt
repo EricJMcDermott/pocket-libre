@@ -46,7 +46,11 @@ class AutoSummaries(
     init {
         scope.launch {
             prefs.settings.map { it.macAuto }.distinctUntilChanged().collectLatest { on ->
-                if (on) reasons.conflate().collect { if (it != spent) while (one()) Unit }
+                if (on) reasons.conflate().collect {
+                    val ignored = it == spent
+                    spent = null
+                    if (!ignored) while (one()) Unit
+                }
             }
         }
     }

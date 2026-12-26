@@ -85,6 +85,12 @@ class MacSummaries(
                 // One that was just stopped still has to say so on the Mac, or it would take this one with it.
                 before?.join()
                 outcome.complete(run(id, auto))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                show(id, AtMac(LlmJob.FAILED, problem = "This summary couldn't be written or saved on the phone. Try again."))
+                outcome.complete(Outcome.LATER)
+                throw e
             } finally {
                 outcome.complete(Outcome.SETTLED)
             }

@@ -1,6 +1,8 @@
 package org.pocketlibre.android
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
@@ -29,6 +31,7 @@ import org.pocketlibre.core.transcript.Segment
 import org.pocketlibre.core.transcript.Span
 import org.pocketlibre.core.transcript.SpeakerTurn
 import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** New transcripts go to the Mac by themselves: the real companion, with a stand-in for the model. */
 @RunWith(RobolectricTestRunner::class)
@@ -195,6 +198,50 @@ class AutoSummariesTest {
         auto.look()
         eventually("with the next reason") { summary(next) != null }
         assertEquals("not by itself", 1, asked("SLOW"))
+    }
+
+    @Test fun `the Mac coming back goes on with what waited after its model was stopped`() = runBlocking {
+        pair()
+        val slow = talk("SLOW"); val next = talk("after reconnecting")
+        eventually("being written") { asked("SLOW") == 1 }
+        mac.post("llm", """{"action":"stop"}""")
+        eventually("said on the recording") { at(slow)?.problem != null }
+        delay(500)
+        assertEquals(listOf(next.id), queue())
+        assertNull(summary(next))
+        away()
+        delay(300)
+        assertEquals(listOf(next.id), queue())
+        mac.start()
+        eventually("written after reconnecting") { summary(next) != null }
+        eventually("nothing waits") { queue().isEmpty() }
+        assertEquals(1, asked("SLOW"))
+    }
+
+    @Test fun `a summary the phone couldn't save stays queued and is tried again`() = runBlocking {
+        anthropic.start()
+        mac.installModel()
+        sync.pair(PairingInvite.parse(mac.invite().text("qr"))!!.copy(hosts = listOf("127.0.0.1"))) {}
+        connected()
+        b.db.openHelper.writableDatabase.execSQL("CREATE TRIGGER fail_summary BEFORE INSERT ON summary BEGIN SELECT RAISE(ABORT, 'cannot save'); END")
+        val errors = CopyOnWriteArrayList<Throwable>()
+        val scope = CoroutineScope(b.scope.coroutineContext + CoroutineExceptionHandler { _, e -> errors += e })
+        lateinit var automatic: AutoSummaries
+        val writer = MacSummaries(scope, b.library, b.prefs::hub, retryMs = 20, onSettled = { automatic.settled(it) })
+        automatic = AutoSummaries(scope, b.library, b.prefs, writer, sync.status, claude.summarizing, laterMs = 300)
+        b.prefs.update { it.copy(macAuto = true) }
+        val r = written("save this later")
+        automatic.transcribed(r.id); automatic.look()
+        eventually("failure shown") { writer.writing.value[r.id]?.problem != null }
+        delay(100)
+        assertEquals(listOf(r.id), queue())
+        assertNull(summary(r))
+        assertTrue(errors.isNotEmpty())
+
+        b.db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_summary")
+        eventually("saved on another try") { summary(r) != null }
+        eventually("nothing waits") { queue().isEmpty() }
+        eventually("nothing shown") { writer.writing.value[r.id] == null }
     }
 
     @Test fun `it waits until the model is set up`() = runBlocking {
