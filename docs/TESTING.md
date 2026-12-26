@@ -144,22 +144,22 @@ speed, about four times on this server, and that can only be judged on a phone.
 
 #### Beam search
 
-Since 1.3.0 Whisper decodes with beam search (`beam_size = 5`) instead of
-greedily. Both on 20 passages of FLEURS in each language, one at a time through
-the app's native code with the bundled `q5_0` model and four threads:
+Whisper decodes greedily (`best_of = 2`). For 1.3.0, beam search
+(`beam_size = 5`) was tried on 20 passages of FLEURS in each language, one at a
+time through the app's native code with the bundled `q5_0` model and four
+threads:
 
-| | Greedy (1.2.0) | Beam search (1.3.0) |
+| | Greedy (in the app) | Beam search |
 | --- | --- | --- |
 | Italian, 463 words | 2.2% (10) | 2.2% (10) |
 | German, 427 words | 4.4% (19) | 4.9% (21) |
 | Time it / de | 391 s / 381 s | 395 s / 394 s |
 | Without capitals and punctuation | 0 of 40 | 2 of 40, both Italian |
 
-That is too little text to tell the two apart by word errors; four of the German
-ones are "n. Chr." written out as "nach Christus". An earlier try with `q5_K`
-also changed the errors by less than half a percentage point. The passages
-aren't the ones in the tables above, and the tables of whole recordings were
-made with greedy decoding. How long it takes on a phone hasn't been measured.
+**Greedy stays**: beam search showed no gain, and two passages lost their
+capitals and punctuation. That is too little text to call either one better by
+word errors. An earlier try with `q5_K` also changed them by less than half a
+percentage point. The passages aren't the ones in the tables above.
 
 ### Found and fixed by these tests
 
@@ -209,8 +209,7 @@ whose file is missing are skipped; `RealSpeechTest` lists the names.
 
 Results for 1.3.0: **548 passed, 15 skipped** (the ones that need the real
 models; of those, `NativeCloseTest`, the known phrase and the silence test ran
-separately with beam search and passed), lint without errors, **513** Python
-tests passed, `ruff` clean.
+separately and passed), lint without errors, **513** Python tests passed, `ruff` clean.
 
 Results after adding the offline model: **522 passed, 15 skipped**, lint without
 errors, **513** Python tests passed, `ruff` clean.

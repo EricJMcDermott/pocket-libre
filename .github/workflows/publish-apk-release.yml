@@ -141,7 +141,6 @@ jobs:
           ### New
           - **Summaries and to-dos on your Mac, offline.** A paired Mac writes them with Qwen3.5-35B-A3B. The transcript goes over your own WiFi and nowhere else; no account or key. The Mac needs 16 GB of memory and a one-time setup with a 10.7 GB download: see [Summaries on the Mac](https://github.com/EricJMcDermott/pocket-libre/blob/main/docs/INSTALL.md#summaries-on-the-mac-optional).
           - **Summarise every new recording.** Switch it on under **Settings → Your Mac**, and each new recording is summarised once it is transcribed. If the Mac isn't there, it waits.
-          - **Beam search for speech recognition.** Whisper now weighs five candidates at a time (`beam_size = 5`) instead of always taking the likeliest next word, in every language, Italian and German included. There is nothing to set.
 
           ### Install
           Open `Pochette-Android.apk` on the phone and install it over the version you have. Recordings, notes and settings stay. Don't uninstall the old version first: that deletes its recordings.

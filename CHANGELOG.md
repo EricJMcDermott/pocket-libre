@@ -25,12 +25,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   loads on demand, works on one recording at a time and is unloaded when idle.
   See [docs/INSTALL.md](docs/INSTALL.md#4-your-mac).
 
-### Changed
-
-- **Pochette decodes speech with beam search** (`beam_size = 5`) instead of
-  greedily. There is no setting for it. See
-  [docs/TESTING.md](docs/TESTING.md#beam-search).
-
 ### Fixed
 
 - **`delete --downloaded` kept recordings downloaded with the web UI.** The
