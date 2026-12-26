@@ -84,7 +84,7 @@ interface MacActions {
     fun sendCommand(offline: Boolean = false) {}
 }
 
-const val INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/claude/confident-turing-v42gpu/desktop/install.sh | bash"
+const val INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/main/desktop/install.sh | bash"
 
 @Composable
 fun MacScreen(state: MacView, actions: MacActions, camera: @Composable (Modifier, (String) -> Unit) -> Unit) {

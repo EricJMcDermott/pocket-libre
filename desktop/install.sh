@@ -2,7 +2,7 @@
 # Installs and starts Pochette on a Mac, so the phone's notes can be read
 # and edited there. Paste this into Terminal:
 #
-#   curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/claude/confident-turing-v42gpu/desktop/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/main/desktop/install.sh | bash
 #
 # Needs macOS 10.15 or newer, Intel or Apple. No administrator password, no
 # Xcode, no Homebrew: it brings its own Python and checks its SHA-256. Run it
@@ -15,7 +15,7 @@
 # Apple's Command Line Tools. What follows it goes to setup-llm.sh.
 set -euo pipefail
 
-REF="${POCKETLIBRE_REF:-claude/confident-turing-v42gpu}"
+REF="${POCKETLIBRE_REF:-main}"
 SOURCE="https://codeload.github.com/EricJMcDermott/pocket-libre/tar.gz/$REF"
 PYTHON_VERSION="3.12.16"
 PYTHON_RELEASE="20261215"
