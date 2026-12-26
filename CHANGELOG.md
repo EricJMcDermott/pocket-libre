@@ -21,8 +21,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Summaries and to-dos on the Mac, offline** (`desktop/setup-llm.sh`).
   `install.sh --with-llm` builds `llama-server` and downloads Qwen3.5-35B-A3B
   (10.7 GB, checked by SHA-256). A paired phone then offers **Summarise on your
-  Mac**. The model loads on demand, works on one recording at a time and is
-  unloaded when idle. See [docs/INSTALL.md](docs/INSTALL.md#4-your-mac).
+  Mac**, or does it for every new recording if you switch that on. The model
+  loads on demand, works on one recording at a time and is unloaded when idle.
+  See [docs/INSTALL.md](docs/INSTALL.md#4-your-mac).
 
 ### Fixed
 

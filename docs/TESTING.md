@@ -20,7 +20,7 @@ Pochette 1.2.0, December 2026.
 | Cloud | **Pass** simulated | Streaming, wrong key, 429, truncation, made-up references, cancelling, against a mock server. Recordings marked private send nothing, and no audio is ever in a request. *Not run: a real request.* |
 | Sync | **Pass** on Linux | The app's client against the real companion over TLS: pairing, declining, a wrong certificate, unpairing on either side, duplicate operations, edits on both sides, restarts. The companion was installed with the published command and used in Chrome. *Not run: a Mac, Safari, a phone.* |
 | Offline model | **Partly** | On Linux: see [below](#summaries-from-the-mac). *Not run: any of it on a Mac, or from a phone.* |
-| Screens | **Pass** rendered | 71 screens in five variants: Pixel 8 light and dark, a small phone light and dark, and large text. *Not run: a real display, scrolling smoothness, the keyboard over the screen.* |
+| Screens | **Pass** rendered | 73 screens in five variants: Pixel 8 light and dark, a small phone light and dark, and large text. *Not run: a real display, scrolling smoothness, the keyboard over the screen.* |
 
 ## The three problems from the Pixel 8
 
@@ -77,6 +77,12 @@ interview ended in one that made no sense.
 The app's client runs against the real companion with a stand-in for the model
 (`tests/fake_llama_server.py`): waiting in line, stopping, a companion that is
 started again, unpairing, a crash, nonsense as an answer, a taken port.
+
+`AutoSummariesTest` does the same for **Summarise every new recording**: after
+transcribing, with the Mac away and back, with a Mac that goes away in the
+middle, and with the model stopped there. Each transcript is counted at the
+model, so one that is sent twice fails the test. *Not run: with the app closed
+on a phone, where Android decides how long it may go on.*
 
 ## Speech
 

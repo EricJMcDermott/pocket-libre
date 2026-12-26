@@ -118,6 +118,13 @@ on one recording at a time; others wait. You can leave the app meanwhile. German
 Italian and English are tested. To-dos link to the line where they were said.
 Summaries can contain mistakes, so check what matters in the transcript.
 
+To have it happen by itself, switch on **Settings**, **Your Mac**, **Summarise
+every new recording**. Each recording transcribed from then on is sent once the
+speakers are known, one at a time. If your Mac isn't there, it waits until both
+are open on the same WiFi. Recordings that already have a summary are left
+alone, and older ones without one can be done by hand. Recordings marked **Never
+send to Claude** are included, since nothing leaves your WiFi.
+
 The model takes about 12 GB of memory. It loads when a recording needs it and is
 unloaded after three minutes without work. With 16 GB, close large programs
 first. **Offline AI** in Pochette on the Mac shows its state, loads it and stops
