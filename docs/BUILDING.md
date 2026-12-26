@@ -3,7 +3,7 @@
 The Android app is in `android/`: `:core` is plain Kotlin (recorder protocol,
 transcripts, Claude, sync) and `:app` is the app. The Mac companion is
 `src/pocket_libre/companion/`, standard-library Python, installed by
-`desktop/install.sh`.
+`desktop/install.sh`. `desktop/setup-llm.sh` adds the offline model.
 
 ## What you need
 
@@ -77,7 +77,44 @@ Everything that isn't a Maven artifact is pinned by address and SHA-256 in
 | OkHttp, ZXing | see the version catalogue | Apache 2.0 |
 | Python for the companion | 3.12.16, `python-build-standalone` 20261215 | PSF |
 
+Only on a Mac that was set up with `--with-llm`, pinned in `desktop/setup-llm.sh`
+and `companion/llm.py`:
+
+| Part | Version | Licence |
+| --- | --- | --- |
+| llama.cpp | b13710, built on the Mac | MIT |
+| CMake, for the build only | 3.31.10 | BSD 3-Clause |
+| Qwen3.5-35B-A3B, `IQ2_XXS` | `bartowski/Qwen_Qwen3.5-35B-A3B-GGUF` at `3d2a22d4` | Apache 2.0 |
+
 The licence texts are in the app under **Settings, Open-source licences**.
+
+## The offline model
+
+```
+phone ── TLS :8790 ── companion ── queue ── llama-server on 127.0.0.1:8740
+```
+
+| Request | Answer |
+| --- | --- |
+| `GET /v1/llm` | `installed`, `state` (`missing`, `stopped`, `starting`, `idle`, `busy`), `model`, `waiting`, `problem` |
+| `POST /v1/llm/jobs` with `language`, `lines` (`id`, `speaker`, `text`) and `want` (`summary`, `todos`) | the job, 409 without a model, 503 when 20 are waiting |
+| `GET /v1/llm/jobs/<id>?since=<version>&wait=25` | the job, once it is past that version |
+| `POST /v1/llm/jobs/<id>/cancel` | the job |
+
+All of them need the credential from pairing, and a phone sees only its own
+jobs. A finished job has `result`: `summary`, `todos` (`task`, `line`, `outcome`,
+`status`), `language`, `model`. Entries that point at a line that wasn't sent are
+dropped.
+
+- One thread uses the model, so there is never more than one answer in the
+  making. It also unloads the model when idle.
+- Long recordings are split to fit 4,096 tokens. Their parts are summarised
+  first, then the whole.
+- Transcripts are in memory only, until the job is over. Results are kept for an
+  hour, so a phone that lost the connection can fetch them.
+- `llama-server` gets a new random key at every start.
+- Other builds and models: `python3 -m pocket_libre.companion llm setup --help`.
+  The prompts were scored with this model file and these options.
 
 ## A note on speed
 

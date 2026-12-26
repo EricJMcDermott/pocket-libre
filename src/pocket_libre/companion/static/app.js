@@ -207,7 +207,7 @@ function renderRecording(r) {
 
   const s = r.summary;
   if (s) {
-    page.append(h("h2", {}, "Summary by Claude"), h("p", {}, s.recap));
+    page.append(h("h2", {}, !s.model || s.model.startsWith("claude") ? "Summary by Claude" : `Summary by ${s.model}`), h("p", {}, s.recap));
     for (const [name, lines] of [["Decided", s.decisions], ["Open", s.questions], ["To do", s.actions]])
       if (lines && lines.length) page.append(h("h2", {}, name), h("ul", {}, lines.map((x) => h("li", {}, x.text))));
   }
@@ -279,13 +279,14 @@ function renderEmpty() {
 
 // -- Phones --
 
-let asking = null;
+let asking = null, watching = null;
 function ask(...content) {
   clearInterval(asking);
+  clearInterval(watching);
   fill(dialog, ...content);
   if (!dialog.open) dialog.showModal();
 }
-dialog.addEventListener("close", () => { if (asking) { clearInterval(asking); asking = null; api("pair", { action: "close" }).catch(() => {}); } });
+dialog.addEventListener("close", () => { clearInterval(watching); if (asking) { clearInterval(asking); asking = null; api("pair", { action: "close" }).catch(() => {}); } });
 
 async function connect() {
   let view;
@@ -330,6 +331,34 @@ $("phone").addEventListener("click", () => {
     h("button", { class: "quiet danger", onclick: async () => { await api("forget", { id: p.id }); dialog.close(); refresh(true); toast("Disconnected. The notes stay on both."); } }, "Disconnect"))),
     h("div", { class: "buttons" }, h("button", { class: "main", onclick: () => dialog.close() }, "Done"), h("button", { onclick: connect }, "Connect another")));
 });
+
+// -- The offline model --
+
+function offline() {
+  let last = "";
+  const show = (m) => {
+    if (JSON.stringify(m) === last) return;
+    last = JSON.stringify(m);
+    const act = (action) => async () => { try { show(await api("llm", { action })); } catch (e) { toast(e.message); } };
+    const waiting = m.waiting ? ` ${m.waiting} more waiting.` : "";
+    const [now, action, label] = {
+      missing: ["Not set up on this Mac yet. The installation guide has the one line to paste into Terminal."],
+      stopped: ["Not loaded, so it takes no memory. It loads by itself when a phone asks for a summary.", "start", "Load it now"],
+      starting: ["Loading. This can take a minute." + waiting, "stop", "Stop"],
+      idle: ["Loaded and waiting. It takes about 12 GB of memory and is unloaded after a few minutes without work.", "stop", "Unload"],
+      busy: ["Writing." + waiting, "stop", "Stop"],
+    }[m.state] || [m.state];
+    fill(dialog, h("h1", {}, "Offline summaries"),
+      h("p", {}, `${m.model || "A model on this Mac"} writes summaries and to-dos for your phone. Nothing leaves your WiFi.`),
+      h("p", { id: "llm" }, now), m.problem && h("p", { class: "danger" }, m.problem),
+      h("div", { class: "buttons" }, h("button", { class: "main", onclick: () => dialog.close() }, "Done"), action && h("button", { onclick: act(action) }, label)));
+  };
+  const look = () => api("llm").then((m) => { if (dialog.open) show(m); }).catch(() => {});
+  ask();
+  look();
+  watching = setInterval(look, 1000);
+}
+$("offline").addEventListener("click", offline);
 
 $("quit").addEventListener("click", () => ask(h("h1", {}, "Quit Pochette?"), h("p", {}, "Your notes stay on this Mac. The phone catches up when you start it again."),
   h("div", { class: "buttons" }, h("button", { class: "main", onclick: async () => {

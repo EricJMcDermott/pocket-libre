@@ -25,6 +25,10 @@ data class Settings(
     val aiModel: String = AnthropicClient.DEFAULT_MODEL,
     val hasAiKey: Boolean = false,
     val syncAudio: Boolean = false,
+    /** Every new transcript is summarised on the Mac without being asked. */
+    val macAuto: Boolean = false,
+    /** Recordings that are still to be summarised that way, oldest first. */
+    val macQueue: List<String> = emptyList(),
     val hubName: String? = null,
     val hubHosts: List<String> = emptyList(),
     val hubLastSync: Long = 0,
@@ -54,6 +58,8 @@ class Prefs(context: Context, private val vault: Vault) {
         aiModel = store.getString("claudeModel", null) ?: store.getString("aiModel", null)?.takeIf { it != OLD_DEFAULT } ?: AnthropicClient.DEFAULT_MODEL,
         hasAiKey = store.contains("aiKey"),
         syncAudio = store.getBoolean("syncAudio", false),
+        macAuto = store.getBoolean("macAuto", false),
+        macQueue = store.getString("macQueue", null)?.split(",")?.filter { it.isNotBlank() }.orEmpty(),
         hubName = store.getString("hubName", null),
         hubHosts = store.getString("hubHosts", null)?.split(",")?.filter { it.isNotBlank() }.orEmpty(),
         hubLastSync = store.getLong("hubLastSync", 0),
@@ -74,6 +80,9 @@ class Prefs(context: Context, private val vault: Vault) {
             remove("aiModel")
             if (next.aiModel == AnthropicClient.DEFAULT_MODEL) remove("claudeModel") else putString("claudeModel", next.aiModel)
             putBoolean("syncAudio", next.syncAudio)
+            putBoolean("macAuto", next.macAuto)
+            // Switched off, nothing may be left that would start when it is switched on again.
+            if (next.macAuto && next.macQueue.isNotEmpty()) putString("macQueue", next.macQueue.joinToString(",")) else remove("macQueue")
             putLong("hubLastSync", next.hubLastSync)
             if (next.hubName != null) putString("hubHosts", next.hubHosts.joinToString(","))
         }

@@ -6,6 +6,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
@@ -74,7 +77,8 @@ data class PairingInvite(val hosts: List<String>, val port: Int, val fingerprint
 /** What the phone keeps after pairing. [credential] belongs in encrypted storage. */
 data class HubLink(val hosts: List<String>, val port: Int, val fingerprint: String, val credential: String, val hubId: String, val name: String)
 
-class HubException(val kind: Kind, message: String, cause: Throwable? = null) : IOException(message, cause) {
+/** [said] is the Mac's own explanation, if it gave one. */
+class HubException(val kind: Kind, message: String, cause: Throwable? = null, val code: Int? = null, val said: String? = null) : IOException(message, cause) {
     enum class Kind { UNREACHABLE, WRONG_CERTIFICATE, UNAUTHORIZED, CODE_REJECTED, DECLINED, PROTOCOL }
 }
 
@@ -163,6 +167,16 @@ class HubClient private constructor(
         }
     }
 
+    /** Puts a transcript in line for the model on the Mac. The same one again is the same job. */
+    suspend fun submit(request: LlmRequest): LlmJob = json(request("v1/llm/jobs") { post(encode(LlmRequest.serializer(), request)) }, LlmJob.serializer())
+
+    /** With [waitSeconds] the Mac holds the request until the job is past version [since]. */
+    suspend fun job(id: String, since: Int, waitSeconds: Int): LlmJob = json(request("v1/llm/jobs/$id?since=$since&wait=$waitSeconds"), LlmJob.serializer())
+
+    suspend fun cancelJob(id: String) {
+        execute(request("v1/llm/jobs/$id/cancel") { post(ByteArray(0).toRequestBody()) }).close()
+    }
+
     private suspend fun enroll(request: EnrollRequest): EnrollResponse =
         json(request("v1/enroll") { post(encode(EnrollRequest.serializer(), request)) }, EnrollResponse.serializer())
 
@@ -196,11 +210,11 @@ class HubClient private constructor(
                 val response = http.newCall(request).await()
                 goodHost = host
                 if (response.isSuccessful) return response
-                response.close()
+                val said = response.explanation()
                 throw when (response.code) {
                     401 -> HubException(HubException.Kind.UNAUTHORIZED, "This phone is no longer paired.")
                     403 -> HubException(HubException.Kind.CODE_REJECTED, "The code didn't match or has expired.")
-                    else -> HubException(HubException.Kind.PROTOCOL, "The Mac answered ${response.code}.")
+                    else -> HubException(HubException.Kind.PROTOCOL, "The Mac answered ${response.code}.", code = response.code, said = said)
                 }
             } catch (e: HubException) {
                 throw e
@@ -216,6 +230,10 @@ class HubClient private constructor(
             }
         }
         throw last as? HubException ?: HubException(HubException.Kind.UNREACHABLE, "The Mac can't be reached.", last)
+    }
+
+    private suspend fun Response.explanation(): String? = withContext(Dispatchers.IO) {
+        runCatching { use { JSON.parseToJsonElement(it.peekBody(4_096).string()).jsonObject["error"]?.jsonPrimitive?.contentOrNull } }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 
     private fun Throwable.causes() = generateSequence(this) { it.cause }

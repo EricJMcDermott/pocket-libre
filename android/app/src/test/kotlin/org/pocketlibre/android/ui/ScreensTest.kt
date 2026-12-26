@@ -45,6 +45,7 @@ import org.pocketlibre.android.ui.common.MiniPlayer
 import org.pocketlibre.android.ui.common.SheetBody
 import org.pocketlibre.android.ui.common.TagSheet
 import org.pocketlibre.android.ui.common.Words
+import org.pocketlibre.android.ui.detail.AgainChoice
 import org.pocketlibre.android.ui.detail.ConflictSheet
 import org.pocketlibre.android.ui.detail.DeleteSheet
 import org.pocketlibre.android.ui.detail.DetailActions
@@ -84,6 +85,7 @@ import org.pocketlibre.android.ui.tasks.TaskActions
 import org.pocketlibre.android.ui.tasks.TasksScreen
 import org.pocketlibre.android.ui.theme.Pocket
 import org.pocketlibre.android.ui.theme.PocketTheme
+import org.pocketlibre.core.sync.HubLlm
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.ParameterizedRobolectricTestRunner.Parameters
 import org.robolectric.RuntimeEnvironment
@@ -182,6 +184,11 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
     @Test fun summary() = shot("12-summary") { DetailScreen(Samples.summarized.copy(note = ""), still, Samples.peaks, object : DetailActions {}) }
     @Test fun notesFresh() = shot("11-notes-before-summary") { DetailScreen(Samples.detail.copy(tasks = emptyList(), marks = emptyList(), note = ""), still, Samples.peaks, object : DetailActions {}) }
     @Test fun notesReading() = shot("12-summary-being-written") { DetailScreen(Samples.detail.copy(tasks = emptyList(), marks = emptyList(), note = "", summarizing = 0 to 1), still, Samples.peaks, object : DetailActions {}) }
+    @Test fun notesFreshWithMac() = shot("11-notes-before-summary-mac") { DetailScreen(Samples.detail.copy(tasks = emptyList(), marks = emptyList(), note = "", macReady = true), still, Samples.peaks, object : DetailActions {}) }
+    @Test fun notesOnMac() = shot("12-summary-being-written-mac") { DetailScreen(Samples.detail.copy(tasks = emptyList(), marks = emptyList(), note = "", local = true, macReady = true, onMac = "Your Mac has one more to finish first"), still, Samples.peaks, object : DetailActions {}) }
+    @Test fun notesMacProblem() = shot("12-summary-mac-problem") { DetailScreen(Samples.detail.copy(tasks = emptyList(), marks = emptyList(), note = "", macReady = true, macProblem = "The offline model was stopped on the Mac."), still, Samples.peaks, object : DetailActions {}) }
+    @Test fun summaryByMac() = shot("12-summary-mac") { DetailScreen(Samples.summarized.copy(note = "", macReady = true, summary = Samples.summarized.summary!!.copy(points = emptyList(), onMac = true)), still, Samples.peaks, object : DetailActions {}) }
+    @Test fun againSheet() = sheet("13-write-again", "Write again") { AgainChoice({}, {}) }
     @Test fun notesBelow() = shot("12-summary-further-down", { rule.onNode(androidx.compose.ui.test.hasScrollToIndexAction()).performScrollToIndex(12) }) { DetailScreen(Samples.summarized, still, Samples.peaks, object : DetailActions {}) }
     @Test fun notesLocal() = shot("14-notes-never-to-claude") { DetailScreen(Samples.detail.copy(tasks = emptyList(), marks = emptyList(), note = "", local = true), still, Samples.peaks, object : DetailActions {}) }
     @Test fun working() = shot("13-working") {
@@ -262,6 +269,10 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
     @Test fun claude() = shot("62-claude") { ClaudeScreen(SettingsView(), object : SettingsActions {}) }
     @Test fun claudeKey() = shot("63-claude-key") { ClaudeScreen(SettingsView(Settings(hasAiKey = true), keyResult = true to "Your key works."), object : SettingsActions {}) }
     @Test fun mac() = shot("70-mac") { MacScreen(MacView(), object : MacActions {}) { _, _ -> } }
+    @Test fun macOffline() = shot("73-mac-offline") { MacScreen(MacView(MacStep.PAIRED, MacState.CONNECTED, "Marta's MacBook", "Connected. Everything is up to date", llm = HubLlm(true, "idle", "Qwen3.5 35B-A3B")), object : MacActions {}) { _, _ -> } }
+    @Test fun macOfflineMissing() = shot("74-mac-offline-missing") { MacScreen(MacView(MacStep.PAIRED, MacState.CONNECTED, "Marta's MacBook", "Connected. Everything is up to date", llm = HubLlm(false)), object : MacActions {}) { _, _ -> } }
+    @Test fun macAuto() = shot("75-mac-auto") { MacScreen(MacView(MacStep.PAIRED, MacState.CONNECTED, "Marta's MacBook", "Connected. Everything is up to date", llm = HubLlm(true, "busy", "Qwen3.5 35B-A3B"), auto = true, queued = 3), object : MacActions {}) { _, _ -> } }
+    @Test fun macAutoAway() = shot("76-mac-auto-away") { MacScreen(MacView(MacStep.PAIRED, MacState.AWAY, "Marta's MacBook", "Your Mac isn't reachable right now. Last synced 2 hours ago", auto = true, queued = 1), object : MacActions {}) { _, _ -> } }
     @Test fun macType() = shot("71-mac-type") { MacScreen(MacView(MacStep.TYPE), object : MacActions {}) { _, _ -> } }
     @Test fun macPaired() = shot("72-mac-paired") {
         MacScreen(MacView(MacStep.PAIRED, MacState.CONNECTED, "Marta's MacBook", "Connected. Everything is up to date", conflicts = 1), object : MacActions {}) { _, _ -> }

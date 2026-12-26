@@ -1,0 +1,9 @@
+s1 | Speaker 1 | Hast du den Klempner bezahlt?
+s2 | Speaker 2 | Ja, gestern. Aber wir brauchen noch eine neue Lampe für den Flur.
+s3 | Speaker 1 | Kannst du eine besorgen?
+s4 | Speaker 2 | Klar, am Montag.
+s5 | Speaker 1 | Und den Zaun, müssen wir den lackieren?
+s6 | Speaker 2 | Ich hab den Nachbarn gefragt, der ist gut so, wie er ist.
+s7 | Speaker 1 | Gut. Fragst du Anna, ob sie die Schlüssel hat?
+s8 | Speaker 2 | Ja, ich schreib ihr.
+Answer: {"todos":[{"task":"Klempner bezahlen","line":"s2","outcome":"gestern bezahlt","status":"done"},{"task":"Neue Lampe für den Flur am Montag besorgen","line":"s4","outcome":"zugesagt, Montag","status":"open"},{"task":"Zaun lackieren","line":"s6","outcome":"Nachbar sagt, ist gut so","status":"cancelled"},{"task":"Anna schreiben und fragen, ob sie die Schlüssel hat","line":"s8","outcome":"zugesagt, schreibt ihr","status":"open"}]}

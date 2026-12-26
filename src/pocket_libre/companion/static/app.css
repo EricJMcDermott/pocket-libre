@@ -19,11 +19,11 @@ button:hover { border-color: var(--quiet); }
 button.main { background: var(--action); border-color: var(--action); color: var(--on-action); }
 button.quiet { border: 0; background: none; color: var(--quiet); padding: 8px 10px; }
 button.quiet:hover { color: var(--ink); }
-button.danger { color: var(--danger); }
 :focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
 h1, h2, p { margin: 0; }
 h1 { font-size: 22px; font-weight: 600; }
 h2 { font-size: 14px; font-weight: 600; color: var(--quiet); margin: 40px 0 10px; }
+.danger { color: var(--danger); }
 .meta { color: var(--quiet); font-size: 14px; font-variant-numeric: tabular-nums; }
 
 aside { background: var(--deck); display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }

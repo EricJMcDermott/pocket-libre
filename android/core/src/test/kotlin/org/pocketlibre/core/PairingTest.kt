@@ -8,6 +8,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.pocketlibre.core.sync.HubClient
 import org.pocketlibre.core.sync.HubException
+import org.pocketlibre.core.sync.LlmLine
+import org.pocketlibre.core.sync.LlmRequest
+import org.pocketlibre.core.sync.LlmTodo
 import org.pocketlibre.core.sync.PairingInvite
 
 /** The phone's side of pairing against the real companion. */
@@ -39,6 +42,23 @@ class PairingTest {
         assertEquals(HubException.Kind.CODE_REJECTED, fails { HubClient.pair(PairingInvite.manual("127.0.0.1:${mac.phonePort}", "0000-0000-0000")!!, "p", "P") })
         val invite = PairingInvite.parse(mac.invite(allow = false).text("qr"))!!.here()
         assertEquals(HubException.Kind.DECLINED, fails { HubClient.pair(invite, "p", "P", pollMs = 50) })
+    }
+
+    @Test fun `the model on the Mac says what it wrote, or why it can't`() = runBlocking {
+        val client = HubClient(HubClient.pair(PairingInvite.parse(mac.invite().text("qr"))!!.here(), "phone-1", "Pixel 8", pollMs = 50))
+        val request = LlmRequest("en", listOf(LlmLine("a", "Marta", "TODO Call the nursery"), LlmLine("b", "", "Fine")))
+        assertEquals(false, client.status().llm!!.installed)
+        val refused = runCatching { client.submit(request) }.exceptionOrNull() as HubException
+        assertEquals(409, refused.code)
+        assertTrue(refused.said!!.contains("set up"))
+        mac.installModel()
+        assertEquals("Test model", client.changes(0, 0).llm!!.model)
+        var job = client.submit(request)
+        while (job.result == null) job = client.job(job.id, job.version, 5).also { assertNull(it.error) }
+        assertEquals("A summary of 2 lines.", job.result!!.summary)
+        assertEquals(listOf(LlmTodo("Call the nursery", "a", "still to do")), job.result!!.todos)
+        client.cancelJob(job.id)
+        assertEquals(404, (runCatching { client.job("nothing", 0, 0) }.exceptionOrNull() as HubException).code)
     }
 
     @Test fun `another certificate is refused before anything is sent`() = runBlocking {

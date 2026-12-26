@@ -121,6 +121,7 @@ suspend fun Graph.remove(ids: List<String>, alsoOnMac: Boolean, alsoOnPocket: Bo
     for (id in ids) {
         playback.stop(id)
         processor.cancelAll(id)
+        macSummaries.stop(id)
         library.delete(id, alsoOnMac)
     }
     val what = if (ids.size == 1) "Recording deleted" else "${ids.size} recordings deleted"

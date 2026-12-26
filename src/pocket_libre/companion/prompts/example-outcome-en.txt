@@ -1,0 +1,9 @@
+s1 | Speaker 1 | Did you pay the plumber?
+s2 | Speaker 2 | Yes, yesterday. But we need a new lamp for the hall.
+s3 | Speaker 1 | Can you get one?
+s4 | Speaker 2 | Sure, on Monday.
+s5 | Speaker 1 | And the fence, do we have to paint it?
+s6 | Speaker 2 | I asked the neighbour, it's fine as it is.
+s7 | Speaker 1 | Good. Will you ask Anna if she has the keys?
+s8 | Speaker 2 | Yep, I'll text her.
+Answer: {"todos":[{"task":"Pay the plumber","line":"s2","outcome":"paid yesterday","status":"done"},{"task":"Buy a new lamp for the hall on Monday","line":"s4","outcome":"agreed, Monday","status":"open"},{"task":"Paint the fence","line":"s6","outcome":"neighbour says it's fine","status":"cancelled"},{"task":"Text Anna and ask if she has the keys","line":"s8","outcome":"agreed, will text","status":"open"}]}

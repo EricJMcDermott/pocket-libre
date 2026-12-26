@@ -48,6 +48,14 @@ class Companion(val home: File, val phonePort: Int = freePort(), private val bro
     fun edit(entity: String, id: String, recording: String, field: String, value: String, base: Long) =
         post("edit", """{"ops":[{"entity":"$entity","entityId":"$id","recordingId":"$recording","field":"$field","value":"$value","baseRev":$base}]}""")
 
+    /** Sets up the stand-in for the model that the Python tests use as well. */
+    fun installModel() {
+        val folder = File(home, "llm").apply { mkdirs() }
+        val server = File(System.getProperty("companion.src")).resolveSibling("tests/fake_llama_server.py")
+        File(folder, "model.gguf").writeText("model")
+        File(folder, "config.json").writeText("""{"server":"$server","model":"$folder/model.gguf","name":"Test model","bytes":5,"port":${freePort()}}""")
+    }
+
     /** Opens pairing and clicks Allow (or not) as soon as a phone asks. */
     fun invite(allow: Boolean = true): JsonObject {
         val view = post("pair", """{"action":"open"}""")

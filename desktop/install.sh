@@ -2,16 +2,20 @@
 # Installs and starts Pochette on a Mac, so the phone's notes can be read
 # and edited there. Paste this into Terminal:
 #
-#   curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/cursor/android-companion-app-c675/desktop/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/claude/confident-turing-v42gpu/desktop/install.sh | bash
 #
 # Needs macOS 10.15 or newer, Intel or Apple. No administrator password, no
 # Xcode, no Homebrew: it brings its own Python and checks its SHA-256. Run it
 # again to update. To remove the program (your notes stay), add --uninstall:
 #
 #   curl -fsSL .../desktop/install.sh | bash -s -- --uninstall
+#
+# With --with-llm the Mac also learns to write summaries and to-dos without the
+# internet. That needs macOS 11, 16 GB of memory, 13 GB of free disk space and
+# Apple's Command Line Tools. What follows it goes to setup-llm.sh.
 set -euo pipefail
 
-REF="${POCKETLIBRE_REF:-cursor/android-companion-app-c675}"
+REF="${POCKETLIBRE_REF:-claude/confident-turing-v42gpu}"
 SOURCE="https://codeload.github.com/EricJMcDermott/pocket-libre/tar.gz/$REF"
 PYTHON_VERSION="3.12.16"
 PYTHON_RELEASE="20261215"
@@ -26,7 +30,13 @@ app_folder() { if [ -w /Applications ]; then echo /Applications; else echo "$HOM
 
 quit_running() {
   # Only the copy that runs from our own folder.
-  pkill -f "$PROGRAM/python/bin/python3" 2> /dev/null || true
+  pkill -f "$PROGRAM/python/bin/python3" 2> /dev/null || return 0
+  # It may have a model to stop first, and holds its port until then.
+  local i
+  for ((i = 0; i < 30; i++)); do
+    pgrep -f "$PROGRAM/python/bin/python3" > /dev/null || return 0
+    sleep 0.5
+  done
 }
 
 # Up to 1.0.1 the app was called Pocket Libre. The notes keep their folder.
@@ -62,7 +72,7 @@ LAUNCH
 }
 
 main() {
-  local arch target sum work here
+  local arch target sum work here with_llm=""
   case "$(uname -s)" in
     Darwin)
       HOME_DIR="$HOME/Library/Application Support/Pocket Libre"
@@ -89,12 +99,18 @@ main() {
 
   if [ "${1:-}" = --uninstall ]; then
     quit_running
-    rm -rf "$PROGRAM"
+    pkill -f "$HOME_DIR/llm/bin/llama-server" 2> /dev/null || true
+    rm -rf "$PROGRAM" "$HOME_DIR/llm"
     remove_apps
     echo "Pochette is removed. Your notes are still in:"
     echo "  $HOME_DIR"
     return
   fi
+  if [ "${1:-}" = --with-llm ]; then
+    with_llm=1
+    shift
+  fi
+  [ -n "$with_llm" ] || [ $# = 0 ] || fail "Unknown option $1. There are --with-llm and --uninstall."
 
   mkdir -p "$HOME_DIR"
   chmod 700 "$HOME_DIR"
@@ -114,12 +130,15 @@ main() {
   here="$(cd "$(dirname "${BASH_SOURCE[0]:-/}")" 2> /dev/null && pwd || true)"
   if [ -f "$here/../src/pocket_libre/companion/server.py" ]; then
     cp -R "$here/../src/pocket_libre/companion" "$work/companion"
+    cp "$here/setup-llm.sh" "$work/setup-llm.sh"
   else
     echo "Downloading Pochette"
     fetch "$SOURCE" "$work/source.tar.gz"
     mkdir "$work/source"
     tar -xzf "$work/source.tar.gz" -C "$work/source"
-    mv "$work"/source/*/src/pocket_libre/companion "$work/companion" || fail "The download is incomplete. Please run this again."
+    if ! { mv "$work"/source/*/src/pocket_libre/companion "$work/companion" && mv "$work"/source/*/desktop/setup-llm.sh "$work/setup-llm.sh"; }; then
+      fail "The download is incomplete. Please run this again."
+    fi
   fi
 
   quit_running
@@ -127,13 +146,24 @@ main() {
   if [ -d "$work/python" ]; then rm -rf "$PROGRAM/python"; mv "$work/python" "$PROGRAM/python"; fi
   rm -rf "$PROGRAM/companion"
   mv "$work/companion" "$PROGRAM/companion"
+  mv -f "$work/setup-llm.sh" "$PROGRAM/setup-llm.sh"
+  cat > "$PROGRAM/llm" << 'LLM'
+#!/bin/bash
+# The offline model: llm setup, status, start, stop or remove.
+program="$(cd "$(dirname "$0")" && pwd)"
+case "${1:-}" in
+  setup) exec "$program/setup-llm.sh" "${@:2}" ;;
+  remove) exec "$program/setup-llm.sh" --remove ;;
+esac
+cd "$program" && exec ./python/bin/python3 -E -s -m companion llm "${@:-status}"
+LLM
   cat > "$PROGRAM/start" << 'START'
 #!/bin/bash
 # Starts Pochette in the background, or shows the copy that is running.
 cd "$(dirname "$0")" || exit 1
 nohup "$PWD/python/bin/python3" -E -s -m companion "$@" > /dev/null 2> last-error.txt &
 START
-  chmod +x "$PROGRAM/start"
+  chmod +x "$PROGRAM/start" "$PROGRAM/llm" "$PROGRAM/setup-llm.sh"
 
   echo
   if [ "$(uname -s)" = Darwin ]; then
@@ -148,6 +178,11 @@ START
     [ -n "${POCKETLIBRE_NO_START:-}" ] || "$PROGRAM/start"
     echo "Pochette is installed. Start it with:"
     echo "  $PROGRAM/start"
+  fi
+
+  if [ -n "$with_llm" ]; then
+    echo
+    "$PROGRAM/setup-llm.sh" "$@" < /dev/null
   fi
 }
 

@@ -65,6 +65,10 @@ class Processor(
     private val keepAlive: () -> Boolean = { true },
     /** Work was put off because it may not go on without that service. */
     private val onHeld: () -> Unit = {},
+    /** There is a new transcript with words in it. The speakers may still follow. */
+    private val onTranscribed: (recordingId: String) -> Unit = {},
+    /** A job is over, whichever way it ended. */
+    private val onEnded: () -> Unit = {},
     private val preferredLanguages: () -> List<String> = { listOf("de", "it", "en") },
     private val retryWaitMs: Long = 15_000,
 ) {
@@ -158,6 +162,7 @@ class Processor(
         val job = dao.job(id) ?: return
         dao.upsert(job.copy(state = state, error = error, stage = "", progress = if (state == JobRow.DONE) 1f else job.progress))
         if (state != JobRow.FAILED && dao.listOf(job.recordingId).none { it.active }) files.pcmFile(job.recordingId).delete()
+        onEnded()
     }
 
     private fun explain(e: Throwable): String = when {
@@ -208,6 +213,7 @@ class Processor(
         dao.job(jobId)?.let { dao.upsert(it.copy(state = JobRow.CANCELLED, stage = "", error = null)) }
         if (job.kind == JobRow.TRANSCRIBE && job.revision > 0) library.abandonTranscript(job.recordingId, job.revision)
         if (dao.listOf(job.recordingId).none { it.active }) files.pcmFile(job.recordingId).delete()
+        onEnded()
     }
 
     /**
@@ -310,6 +316,7 @@ class Processor(
         }
         library.finishTranscript(recording.id, job.revision, language)
         val now = library.dao.recording(recording.id) ?: return
+        if (!now.silent) onTranscribed(recording.id)
         if (prefs.settings.value.speakers && !now.silent) identifySpeakers(recording.id, job.byUser)
     }
 

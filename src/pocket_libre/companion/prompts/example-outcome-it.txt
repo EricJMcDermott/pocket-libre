@@ -1,0 +1,9 @@
+s1 | Speaker 1 | Hai pagato l'elettricista?
+s2 | Speaker 2 | Sì, ieri. Però ci serve una lampada nuova per l'ingresso.
+s3 | Speaker 1 | La prendi tu?
+s4 | Speaker 2 | Certo, lunedì.
+s5 | Speaker 1 | E la staccionata, dobbiamo verniciarla?
+s6 | Speaker 2 | Ho chiesto al vicino, va bene così com'è.
+s7 | Speaker 1 | Bene. Chiedi tu ad Anna se ha le chiavi?
+s8 | Speaker 2 | Sì, le scrivo.
+Answer: {"todos":[{"task":"Pagare l'elettricista","line":"s2","outcome":"pagato ieri","status":"done"},{"task":"Comprare una lampada nuova per l'ingresso lunedì","line":"s4","outcome":"accettato, lunedì","status":"open"},{"task":"Verniciare la staccionata","line":"s6","outcome":"il vicino dice che va bene così","status":"cancelled"},{"task":"Scrivere ad Anna per chiedere se ha le chiavi","line":"s8","outcome":"accettato, le scrive","status":"open"}]}

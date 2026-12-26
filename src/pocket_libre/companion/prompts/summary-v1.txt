@@ -1,0 +1,5 @@
+Summarise this voice recording in 2 or 3 sentences, in {LANG}. The transcript comes from speech recognition and can contain mistakes.
+Say what it is about and what was decided in the end. Use only facts from the transcript. If something was considered and then dropped, do not present it as planned. Return only the summary.
+
+Transcript:
+{TRANSCRIPT}

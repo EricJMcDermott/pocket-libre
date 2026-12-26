@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
@@ -23,6 +24,7 @@ import org.pocketlibre.android.data.SyncField
 import org.pocketlibre.core.sync.HubClient
 import org.pocketlibre.core.sync.HubException
 import org.pocketlibre.core.sync.HubLink
+import org.pocketlibre.core.sync.HubLlm
 import org.pocketlibre.core.sync.PairingInvite
 import org.pocketlibre.core.sync.SyncOp
 import java.net.DatagramPacket
@@ -32,7 +34,8 @@ import java.net.SocketTimeoutException
 
 enum class MacState { UNPAIRED, AWAY, CONNECTED, REVOKED }
 
-data class MacStatus(val state: MacState = MacState.UNPAIRED, val sendingAudio: String? = null, val problem: String? = null)
+/** [llm] is only known while connected, and never from a companion older than it. */
+data class MacStatus(val state: MacState = MacState.UNPAIRED, val sendingAudio: String? = null, val problem: String? = null, val llm: HubLlm? = null)
 
 /** Keeps notes the same on the phone and the Mac while both are awake and on the same network. */
 class DesktopSync(
@@ -73,9 +76,9 @@ class DesktopSync(
             val link = prefs.hub() ?: return
             try {
                 val client = HubClient(link)
-                client.status()
+                val hub = client.status()
                 wait = retryMs
-                current.value = MacStatus(MacState.CONNECTED)
+                current.value = MacStatus(MacState.CONNECTED, llm = hub.llm)
                 session(client)
             } catch (e: CancellationException) {
                 throw e
@@ -113,6 +116,7 @@ class DesktopSync(
             val answer = client.changes(prefs.syncCursor, if (prefs.syncCursor == 0L) 0 else WAIT_S)
             if (answer.changes.isNotEmpty()) library.applyRemote(answer.changes, prefs.deviceId)
             prefs.syncCursor = answer.cursor
+            current.update { it.copy(llm = answer.llm) }
             synced()
         }
     }
@@ -134,11 +138,11 @@ class DesktopSync(
     private suspend fun sendAudio(client: HubClient) {
         for (r in library.dao.allRecordings().sortedByDescending { it.startedAt }) {
             if (library.sync.rev(AUDIO, r.id, "") != null) continue
-            current.value = current.value.copy(sendingAudio = r.id)
+            current.update { it.copy(sendingAudio = r.id) }
             client.uploadAudio(r.id, files.audioFile(r), r.sha256) { _, _ -> }
             library.sync.upsert(SyncField(AUDIO, r.id, "", r.id, 1))
         }
-        current.value = current.value.copy(sendingAudio = null)
+        current.update { it.copy(sendingAudio = null) }
     }
 
     fun setAudio(on: Boolean) {
@@ -170,7 +174,7 @@ class DesktopSync(
 
     private suspend fun disconnect() {
         prefs.setHub(null)
-        prefs.update { it.copy(syncAudio = false) }
+        prefs.update { it.copy(syncAudio = false, macAuto = false) }
         library.syncing = false
         library.stopSyncing()
     }

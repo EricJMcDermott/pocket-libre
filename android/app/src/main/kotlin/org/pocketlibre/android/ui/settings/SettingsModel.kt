@@ -130,6 +130,7 @@ class MacModel(private val graph: Graph) : ViewModel() {
             },
             pending = pending, audio = s.syncAudio, conflicts = conflicts.size,
             problem = p.problem ?: if (mac.state == MacState.REVOKED && !paired) "Your Mac ended the connection. Scan a new code to connect again." else mac.problem?.takeIf { paired },
+            llm = mac.llm, auto = s.macAuto, queued = s.macQueue.size,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MacView())
 
@@ -177,6 +178,7 @@ class MacModel(private val graph: Graph) : ViewModel() {
     }
 
     fun setAudio(on: Boolean) = graph.desktop.setAudio(on)
+    fun setAuto(on: Boolean) = graph.prefs.update { it.copy(macAuto = on) }
     fun unpair() { graph.scope.launch { graph.desktop.unpair() } }
     fun resolve(c: org.pocketlibre.android.data.ConflictRow, value: String?) { graph.scope.launch { graph.library.resolveConflict(c, value) } }
     fun dismiss() = pairing.update { it.copy(problem = null) }

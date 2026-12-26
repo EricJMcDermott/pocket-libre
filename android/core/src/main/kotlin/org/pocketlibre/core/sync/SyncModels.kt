@@ -59,9 +59,50 @@ data class SyncChange(
     val resolved: Boolean = false,
 )
 
-@Serializable data class ChangesResponse(val changes: List<SyncChange>, val cursor: Long, val more: Boolean = false)
-@Serializable data class HubStatus(val name: String, val hubId: String, val cursor: Long, val audio: Boolean = true)
+@Serializable data class ChangesResponse(val changes: List<SyncChange>, val cursor: Long, val more: Boolean = false, val llm: HubLlm? = null)
+@Serializable data class HubStatus(val name: String, val hubId: String, val cursor: Long, val audio: Boolean = true, val llm: HubLlm? = null)
 @Serializable data class AudioStatus(val received: Long, val complete: Boolean)
+
+/** The model on the Mac. An older companion says nothing about it. */
+@Serializable data class HubLlm(val installed: Boolean, val state: String = "", val model: String? = null, val problem: String? = null) {
+    /** Loaded, whether it is writing just now or not. */
+    val loaded: Boolean get() = state == "idle" || state == "busy"
+}
+
+@Serializable data class LlmLine(val id: String, val speaker: String, val text: String)
+@Serializable data class LlmRequest(val language: String?, val lines: List<LlmLine>, val want: List<String> = listOf("summary", "todos"))
+
+/** One recording in the Mac's queue. [version] goes up with every change. */
+@Serializable
+data class LlmJob(
+    val id: String,
+    val state: String,
+    val version: Int = 0,
+    val ahead: Int = 0,
+    val step: Int = 0,
+    val steps: Int = 0,
+    val result: LlmResult? = null,
+    val error: String? = null,
+) {
+    companion object {
+        const val QUEUED = "queued"
+        const val LOADING = "loading"
+        const val WRITING = "writing"
+        const val DONE = "done"
+        const val FAILED = "failed"
+        const val CANCELLED = "cancelled"
+    }
+}
+
+@Serializable data class LlmResult(val language: String? = null, val summary: String = "", val todos: List<LlmTodo> = emptyList(), val model: String = "")
+
+/** [line] is the id of a line that was sent. */
+@Serializable
+data class LlmTodo(val task: String, val line: String, val outcome: String = "", val status: String = OPEN) {
+    companion object {
+        const val OPEN = "open"
+    }
+}
 
 @Serializable
 data class EnrollRequest(

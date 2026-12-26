@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import net
+from .llm import LlmError, Offline
 from .pairing import Pairing
 from .qrcodegen import QrCode
 from .store import ID, MAC, AudioError, Store
@@ -85,7 +86,7 @@ class Handler(BaseHTTPRequestHandler):
             url = urlsplit(self.path)
             query = {k: v[0] for k, v in parse_qs(url.query).items()}
             self.route(unquote(url.path), query)
-        except (Failure, AudioError) as e:
+        except (Failure, AudioError, LlmError) as e:
             self.json({"error": str(e)}, e.status)
         except (ConnectionError, TimeoutError, ssl.SSLError):
             self.close_connection = True
@@ -165,7 +166,7 @@ class PhoneHandler(Handler):
             raise Failure(401)
 
         if path == "/v1/status" and method == "GET":
-            return self.json({"name": hub.name, "hubId": hub.store.hub_id, "cursor": hub.store.cursor, "audio": True})
+            return self.json({"name": hub.name, "hubId": hub.store.hub_id, "cursor": hub.store.cursor, "audio": True, "llm": hub.llm.status()})
         if path == "/v1/ops" and method == "POST":
             ops = self.json_body().get("ops")
             if not isinstance(ops, list) or len(ops) > 1000 or not all(isinstance(o, dict) for o in ops):
@@ -175,10 +176,25 @@ class PhoneHandler(Handler):
             answer = hub.store.changes(number(query, "since"), min(number(query, "wait"), 30), device=device)
             if not hub.store.is_paired(device):
                 raise Failure(401)  # unpaired while it was waiting
-            return self.json(answer)
+            return self.json({**answer, "llm": hub.llm.status()})
         if path == "/v1/unpair" and method == "POST":
             hub.store.remove_device(device)
+            hub.llm.forget(device)
             return self.json({})
+        if path == "/v1/llm" and method == "GET":
+            return self.json(hub.llm.status())
+        if path == "/v1/llm/jobs" and method == "POST":
+            return self.json(hub.llm.submit(device, self.json_body()), 202)
+        if found := re.fullmatch(r"/v1/llm/jobs/([\w-]{1,64})(/cancel)?", path):
+            if found[2] and method == "POST":
+                job = hub.llm.cancel(device, found[1])
+            elif not found[2] and method == "GET":
+                job = hub.llm.follow(device, found[1], number(query, "since"), min(number(query, "wait"), 30))
+            else:
+                raise Failure(404)
+            if job is None or not hub.store.is_paired(device):
+                raise Failure(404 if hub.store.is_paired(device) else 401)
+            return self.json(job)
         if path.startswith("/v1/audio/") and method in ("GET", "PUT"):
             recording, sha256, size = path.rsplit("/", 1)[1], query.get("sha256", ""), number(query, "size")
             if not ID.match(recording) or not re.fullmatch(r"[0-9a-f]{64}", sha256) or not 0 < size <= 4 << 30:
@@ -209,9 +225,9 @@ class BrowserHandler(Handler):
             raise Failure(403)
         if method != "GET" and (origin is None or self.headers.get("X-Pocket-Libre") != "1"):
             # The launcher isn't a browser; it shows the secret from the owner's own folder.
-            if not (path == "/local/open" and hmac.compare_digest(self.headers.get("X-Launch") or "", hub.launch_secret)):
+            if not (path in ("/local/open", "/local/llm") and hmac.compare_digest(self.headers.get("X-Launch") or "", hub.launch_secret)):
                 raise Failure(403)
-            return self.json({"token": hub.one_time_token()})
+            return self.json({"token": hub.one_time_token()} if path == "/local/open" else hub.switch_llm(self.json_body().get("action")))
 
         if path in FILES and method == "GET":
             name, kind = FILES[path]
@@ -249,6 +265,8 @@ class BrowserHandler(Handler):
             return self.json({"results": store.search(query.get("q", ""))})
         if route == ("GET", "audio") and len(parts) == 3:
             return self.audio(parts[2])
+        if route == ("GET", "llm"):
+            return self.json(hub.llm.status())
         if route == ("GET", "pair"):
             return self.json(hub.pairing_view())
         if route == ("GET", "qr"):
@@ -281,8 +299,11 @@ class BrowserHandler(Handler):
                 hub.pairing.answer(str(b.get("id")), b["action"] == "allow", store.add_device)
                 hub.rest()
             return self.json(hub.pairing_view())
+        if route == ("POST", "llm"):
+            return self.json(hub.switch_llm(b.get("action")))
         if route == ("POST", "forget"):
             store.remove_device(str(b.get("id")))
+            hub.llm.forget(str(b.get("id")))
             hub.rest()
             return self.json({"phones": hub.phones()})
         if route == ("POST", "quit"):
@@ -345,6 +366,8 @@ class Hub:
         self.beacon: net.Beacon | None = None
         self.browser = Server(("127.0.0.1", browser_port), BrowserHandler, self)
         self.browser_port = self.browser.server_address[1]
+        # Only now is it certain that no other copy runs here, whose model this would end.
+        self.llm = Offline(home)
         threading.Thread(target=self.browser.serve_forever, daemon=True).start()
         if self.store.devices():
             try:
@@ -387,6 +410,15 @@ class Hub:
     def pairing_view(self) -> dict:
         return self.pairing.view(net.addresses(), self.phone_port, self.name)
 
+    def switch_llm(self, action) -> dict:
+        if action == "start":
+            self.llm.start()
+        elif action == "stop":
+            self.llm.stop()
+        elif action != "status":
+            raise Failure(400)
+        return self.llm.status()
+
     def one_time_token(self) -> str:
         token = secrets.token_urlsafe(24)
         with self.lock:
@@ -402,5 +434,7 @@ class Hub:
     def close(self) -> None:
         self._close_phone()
         self.browser.shutdown()
+        # Before the port is free: the next copy ends whatever model it finds.
+        self.llm.close()
         self.browser.server_close()
         self.store.close()

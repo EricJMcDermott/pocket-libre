@@ -126,7 +126,7 @@ data class Paragraph(
 @Immutable data class Voice(val id: String, val name: String, val named: Boolean, val color: Int)
 @Immutable data class Mark(val id: String, val timeMs: Long, val label: String)
 /** [actions] are only those that aren't among the tasks yet; nothing is said twice. */
-@Immutable data class SummaryView(val recap: String, val points: List<SummaryEntry>, val actions: List<SummaryEntry>, val outdated: Boolean)
+@Immutable data class SummaryView(val recap: String, val points: List<SummaryEntry>, val actions: List<SummaryEntry>, val outdated: Boolean, val onMac: Boolean = false)
 @Immutable data class SummaryEntry(val text: String, val timeMs: Long?, val segmentId: String?, val open: Boolean = false)
 
 @Immutable
@@ -148,6 +148,11 @@ data class DetailState(
     val summary: SummaryView? = null,
     val summarizing: Pair<Int, Int>? = null,
     val summaryProblem: String? = null,
+    /** The paired Mac is here and can write summaries itself. */
+    val macReady: Boolean = false,
+    /** What the Mac is doing for this recording. */
+    val onMac: String? = null,
+    val macProblem: String? = null,
     val work: Work? = null,
     val silent: Boolean = false,
     val complete: Boolean = false,
@@ -160,6 +165,7 @@ data class DetailState(
 ) {
     /** One person talking to themselves: names over the paragraphs would say nothing. */
     val solo: Boolean = paragraphs.flatMapTo(HashSet()) { p -> p.lines.mapNotNull { it.speakerId } }.size <= 1
+    val writing: Boolean get() = summarizing != null || onMac != null
 }
 
 interface DetailActions : TaskActions {
@@ -185,6 +191,9 @@ interface DetailActions : TaskActions {
     fun summarize() {}
     fun stopSummary() {}
     fun dismissSummaryProblem() {}
+    fun summarizeOnMac() {}
+    fun stopOnMac() {}
+    fun dismissMacProblem() {}
     fun take(entries: List<SummaryEntry>) {}
     fun transcribe() {}
     fun identifySpeakers() {}
@@ -459,7 +468,7 @@ private fun AddLink(text: String, onClick: () -> Unit) {
 private fun Invitation(state: DetailState, actions: DetailActions) {
     val c = Pocket.colors
     if (state.paragraphs.isEmpty()) return
-    if (state.local) {
+    if (state.local && !state.macReady && state.onMac == null && state.macProblem == null) {
         Row(Modifier.padding(horizontal = Pocket.margin).padding(top = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Lock, null, Modifier.size(16.dp), tint = c.quiet)
             Text("This recording never goes to Claude.", Modifier.padding(start = 8.dp), style = Type.meta, color = c.quiet)
@@ -471,8 +480,16 @@ private fun Invitation(state: DetailState, actions: DetailActions) {
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).background(c.tint).padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 14.dp),
     ) {
         Text("Get the gist", Modifier.semantics { heading() }, style = Type.heading, color = c.ink)
-        if (state.summarizing != null) {
-            Writing(state.summarizing, actions, Modifier.padding(top = 4.dp))
+        if (state.writing) {
+            Writing(state, actions, Modifier.padding(top = 4.dp))
+        } else if (state.macReady || state.local) {
+            Text("A short brief and the things to do, written on your Mac. Nothing goes to the internet.", Modifier.padding(top = 4.dp, bottom = 12.dp, end = 8.dp), style = Type.body, color = c.ink)
+            org.pocketlibre.android.ui.common.PrimaryButton("Summarise on your Mac", actions::summarizeOnMac, Modifier.fillMaxWidth().padding(end = 8.dp), enabled = state.macReady)
+            if (!state.local) Row(Modifier.padding(top = 4.dp)) {
+                QuietButton("Use Claude instead", actions::summarize)
+                Spacer(Modifier.weight(1f))
+                QuietButton("Ask", actions::ask)
+            }
         } else {
             Text("A short brief and the things to do. You see what is sent before anything leaves this phone.", Modifier.padding(top = 4.dp, bottom = 12.dp, end = 8.dp), style = Type.body, color = c.ink)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -485,24 +502,31 @@ private fun Invitation(state: DetailState, actions: DetailActions) {
 }
 
 @Composable
-private fun Writing(progress: Pair<Int, Int>, actions: DetailActions, modifier: Modifier = Modifier) {
-    val (step, steps) = progress
+private fun Writing(state: DetailState, actions: DetailActions, modifier: Modifier = Modifier) {
+    val (step, steps) = state.summarizing ?: (0 to 0)
+    val text = state.onMac ?: if (steps > 1) "Claude is reading, part ${(step + 1).coerceAtMost(steps)} of $steps" else "Claude is reading the transcript"
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(if (steps > 1) "Claude is reading, part ${(step + 1).coerceAtMost(steps)} of $steps" else "Claude is reading the transcript", Modifier.weight(1f), style = Type.label, color = Pocket.colors.action)
-        QuietButton("Stop", actions::stopSummary, color = Pocket.colors.quiet)
+        Text(text, Modifier.weight(1f), style = Type.label, color = Pocket.colors.action)
+        QuietButton("Stop", if (state.onMac != null) actions::stopOnMac else actions::stopSummary, color = Pocket.colors.quiet)
     }
 }
 
 @Composable
 private fun SummaryProblem(state: DetailState, actions: DetailActions) {
-    if (state.summaryProblem == null || state.summarizing != null) return
-    Notice(state.summaryProblem, Modifier.padding(horizontal = Pocket.margin).padding(top = 12.dp), "Try again", onAction = actions::summarize, onDismiss = actions::dismissSummaryProblem)
+    if (state.writing) return
+    val place = Modifier.padding(horizontal = Pocket.margin).padding(top = 12.dp)
+    if (state.macProblem != null) Notice(state.macProblem, place, "Try again", onAction = actions::summarizeOnMac, onDismiss = actions::dismissMacProblem)
+    if (state.summaryProblem != null) Notice(state.summaryProblem, place, "Try again", onAction = actions::summarize, onDismiss = actions::dismissSummaryProblem)
 }
 
-/** Claude's brief: what it was about, then what matters, each with the moment it was said. */
+/** The brief: what it was about, then what matters, each with the moment it was said. */
 @Composable
 private fun Brief(state: DetailState, s: SummaryView, actions: DetailActions) {
     val c = Pocket.colors
+    var choosing by remember { mutableStateOf(false) }
+    if (choosing) org.pocketlibre.android.ui.common.Sheet({ choosing = false }, "Write again") {
+        AgainChoice({ choosing = false; actions.summarizeOnMac() }) { choosing = false; actions.summarize() }
+    }
     Column(Modifier.padding(top = 20.dp)) {
         var recap by remember { mutableStateOf<TextLayoutResult?>(null) }
         Text(
@@ -532,18 +556,29 @@ private fun Brief(state: DetailState, s: SummaryView, actions: DetailActions) {
             }
         }
         SummaryProblem(state, actions)
-        if (state.summarizing != null) {
-            Writing(state.summarizing, actions, Modifier.padding(start = Pocket.margin, end = 8.dp))
+        if (state.writing) {
+            Writing(state, actions, Modifier.padding(start = Pocket.margin, end = 8.dp))
         } else {
             Row(Modifier.fadesUnder(14.dp).fillMaxWidth().padding(start = Pocket.margin, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (s.outdated) "By Claude, from an earlier transcript" else "By Claude", Modifier.weight(1f), style = Type.meta, color = if (s.outdated) c.amber else c.quiet)
-                if (!state.local) {
-                    QuietButton("Ask", actions::ask)
-                    QuietButton("Write again", actions::summarize, color = c.quiet)
+                Text((if (s.onMac) "By your Mac" else "By Claude") + if (s.outdated) ", from an earlier transcript" else "", Modifier.weight(1f), style = Type.meta, color = if (s.outdated) c.amber else c.quiet)
+                if (!state.local) QuietButton("Ask", actions::ask)
+                when {
+                    state.macReady && !state.local -> QuietButton("Write again", { choosing = true }, color = c.quiet)
+                    state.macReady -> QuietButton("Write again", actions::summarizeOnMac, color = c.quiet)
+                    !state.local -> QuietButton("Write again", actions::summarize, color = c.quiet)
                 }
             }
         }
         Hairline(Modifier.padding(horizontal = Pocket.margin))
+    }
+}
+
+@Composable
+internal fun AgainChoice(onMac: () -> Unit, onClaude: () -> Unit) {
+    Text("The new one takes the place of this one. Your tasks stay.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = Pocket.colors.ink)
+    org.pocketlibre.android.ui.common.ButtonColumn(Modifier.padding(top = 20.dp)) {
+        org.pocketlibre.android.ui.common.PrimaryButton("On your Mac", onMac, Modifier.fillMaxWidth())
+        SecondaryButton("With Claude", onClaude, Modifier.fillMaxWidth())
     }
 }
 
