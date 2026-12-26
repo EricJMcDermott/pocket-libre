@@ -250,6 +250,23 @@ class AutoSummariesTest {
         assertEquals(0, misses.get())
     }
 
+    @Test fun `without the app open, unloading an idle model while asking again doesn't hold up the queue`() = runBlocking {
+        pair()
+        mac.home.resolve("llm/config.json").run { writeText(readText().replace("{", """{"idleSeconds":1,""")) }
+        sync.stop()
+        val held = CompletableDeferred<Unit>()
+        gate = held
+        misses.set(1)
+        val bad = talk("GARBAGE"); val next = talk("fine after unloading")
+        eventually("asking about the model") { held.isCompleted }
+        assertNotNull(at(bad)?.problem)
+        eventually("unloaded when idle") { mac.get("llm").text("state") == "stopped" }
+        release.complete(Unit)
+        eventually("goes on after unloading") { summary(next) != null }
+        assertEquals(0, misses.get())
+        assertEquals(1, asked("GARBAGE"))
+    }
+
     @Test fun `without the app open, a stopped model stays stopped if the Mac doesn't answer at first`() = runBlocking {
         pair()
         sync.stop()

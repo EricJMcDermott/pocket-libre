@@ -114,6 +114,7 @@ class Engine:
         self.ready = False
         self.key = ""
         self.asking: socket.socket | None = None
+        self.idle_unloaded = False
         self._end_leftover()
 
     @property
@@ -162,9 +163,10 @@ class Engine:
                 raise Stopped
             self.ready = True
 
-    def stop(self) -> None:
+    def stop(self, idle: bool = False) -> None:
         with self.lock:
             process, self.process, self.ready = self.process, None, False
+            self.idle_unloaded = idle and process is not None and process.poll() is None
             if self.asking:
                 _hang_up(self.asking)
         if process is None:
@@ -320,7 +322,10 @@ class Offline:
             state = "busy"
         else:
             state = "idle" if self.engine.usable else "stopped"
-        return {"installed": config is not None, "state": state, "model": config.name if config else None, "waiting": waiting, "problem": problem}
+        answer = {"installed": config is not None, "state": state, "model": config.name if config else None, "waiting": waiting, "problem": problem}
+        if state == "stopped" and self.engine.idle_unloaded:
+            answer["idleUnloaded"] = True
+        return answer
 
     def start(self) -> None:
         """Loads the model ahead of time. It is unloaded again when nothing comes."""
@@ -459,12 +464,14 @@ class Offline:
                     return
                 job = self.current = self.waiting.popleft() if self.waiting else None
                 warm = self.warm
+                if job or warm:
+                    self.engine.idle_unloaded = False
             if job:
                 self._run(job)
             elif warm:
                 self._load(warm.is_set)
             else:
-                self.engine.stop()
+                self.engine.stop(idle=True)
             with self.changed:
                 self.current = None
                 if warm and self.warm is warm:

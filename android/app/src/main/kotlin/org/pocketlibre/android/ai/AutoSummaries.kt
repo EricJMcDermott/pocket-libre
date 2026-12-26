@@ -101,7 +101,8 @@ class AutoSummaries(
         var missed = 0
         while (true) {
             val now = model()
-            if (now != null) return now.loaded
+            // Unloading an idle model is not somebody stopping it.
+            if (now != null) return now.loaded || (now.state == "stopped" && now.idleUnloaded)
             val state = mac.value
             if (!ready(state)) {
                 // Without the app open, nothing watches the Mac, so ask it directly a few more times.

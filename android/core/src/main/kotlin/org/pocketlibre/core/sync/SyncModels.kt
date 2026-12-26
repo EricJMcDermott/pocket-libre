@@ -64,7 +64,7 @@ data class SyncChange(
 @Serializable data class AudioStatus(val received: Long, val complete: Boolean)
 
 /** The model on the Mac. An older companion says nothing about it. */
-@Serializable data class HubLlm(val installed: Boolean, val state: String = "", val model: String? = null, val problem: String? = null) {
+@Serializable data class HubLlm(val installed: Boolean, val state: String = "", val model: String? = null, val problem: String? = null, val idleUnloaded: Boolean = false) {
     /** Loaded, whether it is writing just now or not. */
     val loaded: Boolean get() = state == "idle" || state == "busy"
 }

@@ -351,8 +351,14 @@ def test_the_model_is_unloaded_when_idle_and_comes_back(tmp_path):
         assert alive(pid)
         until(lambda: o.status()["state"] == "stopped", 5)
         assert not alive(pid)
+        assert o.status()["idleUnloaded"] is True
         assert finish(o, "p", o.submit("p", body("two")))["state"] == "done"
         assert len(starts(tmp_path)) == 2
+        assert "idleUnloaded" not in o.status()
+        until(lambda: o.status().get("idleUnloaded"), 5)
+        o.stop()
+        assert o.status()["state"] == "stopped"
+        assert "idleUnloaded" not in o.status()
     finally:
         o.close()
 
