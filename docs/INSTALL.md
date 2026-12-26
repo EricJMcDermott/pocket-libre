@@ -72,7 +72,7 @@ Works with macOS 10.15 or newer. A MacBook from 2014 can have macOS 11 Big Sur.
    Return). Paste this line and press Return:
 
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/claude/confident-turing-v42gpu/desktop/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/main/desktop/install.sh | bash
    ```
 
    It needs no password and no other software. After a minute Pochette opens in
@@ -93,7 +93,7 @@ choose.
 To update, paste the same line again. To remove the program and keep the notes:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/claude/confident-turing-v42gpu/desktop/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/main/desktop/install.sh | bash -s -- --uninstall
 ```
 
 ### Summaries on the Mac (optional)
@@ -105,7 +105,7 @@ It needs macOS 11, 16 GB of memory and 13 GB of free disk space. Intel Macs need
 a processor with AVX2, as in the 2014 MacBook Pro. Paste into **Terminal**:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/claude/confident-turing-v42gpu/desktop/install.sh | bash -s -- --with-llm
+curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/main/desktop/install.sh | bash -s -- --with-llm
 ```
 
 If Apple's Command Line Tools are missing, a window offers them. Install them,
