@@ -280,6 +280,7 @@ class Job:
     steps: int = 0
     result: dict | None = None
     error: str | None = None
+    loaded: bool = False  # after a failure: whether the next one finds the model ready
     ended: float = 0.0
     given_up: threading.Event = field(default_factory=threading.Event)
 
@@ -420,7 +421,7 @@ class Offline:
 
     def _view(self, job: Job) -> dict:
         ahead = self.waiting.index(job) + (self.current is not None) if job in self.waiting else 0
-        return {"id": job.id, "state": job.state, "version": job.version, "ahead": ahead, "step": job.step, "steps": job.steps, "result": job.result, "error": job.error}
+        return {"id": job.id, "state": job.state, "version": job.version, "ahead": ahead, "step": job.step, "steps": job.steps, "result": job.result, "error": job.error, "loaded": job.loaded}
 
     def _config(self) -> Config:
         config = Config.load(self.folder)
@@ -515,9 +516,9 @@ class Offline:
         except (LlmError, AnswerError) as e:
             if isinstance(e, LlmError):
                 self.problem = str(e)
-            self._end(job, "failed", error=str(e))
+            self._end(job, "failed", error=str(e), loaded=self.engine.usable)
         except Exception:  # noqa: BLE001 - this thread has to outlive any one failure
-            self._end(job, "failed", error="The model gave an answer that couldn't be used.")
+            self._end(job, "failed", error="The model gave an answer that couldn't be used.", loaded=self.engine.usable)
 
 
 def _read(body: dict) -> tuple[list[Line], str | None, tuple[str, ...]]:

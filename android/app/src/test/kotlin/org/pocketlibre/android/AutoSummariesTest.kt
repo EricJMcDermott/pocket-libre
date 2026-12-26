@@ -54,6 +54,11 @@ class AutoSummariesTest {
         b.prefs.update { it.copy(macAuto = on) }
         auto.look()
     }
+    /** The model goes as soon as it has nothing to do, which must not look like somebody stopped it. */
+    private fun unloadAtOnce() {
+        mac.installModel()
+        mac.home.resolve("llm/config.json").run { writeText(readText().replace("{", """{"idleSeconds":0,""")) }
+    }
     private suspend fun connected() = eventually("connected") { sync.status.value.state == MacState.CONNECTED }
     private suspend fun away() { mac.stop(); eventually("noticed") { sync.status.value.state != MacState.CONNECTED } }
 
@@ -200,6 +205,33 @@ class AutoSummariesTest {
         assertEquals("not by itself", 1, asked("SLOW"))
     }
 
+    @Test fun `an answer that can't be used holds up nobody, even if the Mac unloads its model right after`() = runBlocking {
+        unloadAtOnce()
+        pair(model = false)
+        val bad = talk("GARBAGE"); val next = talk("fine again")
+        eventually("goes on") { summary(next) != null }
+        assertNotNull(at(bad)?.problem)
+        sync.stop()
+        val again = talk("GARBAGE again"); val last = talk("fine in the background")
+        eventually("goes on without the app open") { summary(last) != null }
+        assertNotNull(at(again)?.problem)
+    }
+
+    @Test fun `without the app open, a stopped model stays stopped too`() = runBlocking {
+        pair()
+        sync.stop()
+        val slow = talk("SLOW"); val next = talk("later then")
+        eventually("being written") { asked("SLOW") == 1 }
+        mac.post("llm", """{"action":"stop"}""")
+        eventually("said on the recording") { at(slow)?.problem != null }
+        delay(700)
+        assertEquals(1, starts())
+        assertEquals(listOf(next.id), queue())
+        sync.start()
+        eventually("once the app is open") { summary(next) != null }
+        assertEquals(1, asked("SLOW"))
+    }
+
     @Test fun `the Mac coming back goes on with what waited after its model was stopped`() = runBlocking {
         pair()
         val slow = talk("SLOW"); val next = talk("after reconnecting")
@@ -220,9 +252,7 @@ class AutoSummariesTest {
 
     @Test fun `a summary the phone couldn't save says so once and holds up nobody`() = runBlocking {
         anthropic.start()
-        mac.installModel()
-        // Unloaded as soon as it has nothing to do, which must not look like somebody stopped it.
-        mac.home.resolve("llm/config.json").run { writeText(readText().replace("{", """{"idleSeconds":0,""")) }
+        unloadAtOnce()
         sync.pair(PairingInvite.parse(mac.invite().text("qr"))!!.copy(hosts = listOf("127.0.0.1"))) {}
         connected()
         b.db.openHelper.writableDatabase.execSQL("CREATE TRIGGER fail_summary BEFORE INSERT ON summary BEGIN SELECT RAISE(ABORT, 'cannot save'); END")

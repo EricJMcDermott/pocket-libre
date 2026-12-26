@@ -34,8 +34,8 @@ import org.pocketlibre.core.sync.LlmTodo
 /** Where one recording stands at the Mac. */
 data class AtMac(val state: String = LlmJob.QUEUED, val ahead: Int = 0, val step: Int = 0, val steps: Int = 0, val problem: String? = null)
 
-/** How it ended: over for good, a job the Mac gave up on, or nothing that a later try couldn't mend. */
-enum class Outcome { SETTLED, FAILED, LATER }
+/** How it ended: over for good, failed so that the Mac no longer has its model loaded, or nothing that a later try couldn't mend. */
+enum class Outcome { SETTLED, UNLOADED, LATER }
 
 /**
  * Summaries and to-dos from the model on the paired Mac. [AutoSummaries] asks
@@ -103,15 +103,15 @@ class MacSummaries(
     }
 
     private suspend fun run(id: String, auto: Boolean): Outcome = try {
-        write(id, auto)
-        show(id, null)
+        val failed = write(id, auto)
+        show(id, failed?.let { AtMac(LlmJob.FAILED, problem = it.error ?: NOT_WRITTEN) })
         onSettled(id)
-        Outcome.SETTLED
+        if (failed == null || failed.loaded) Outcome.SETTLED else Outcome.UNLOADED
     } catch (e: HubException) {
         val later = passes(e) || e.kind == HubException.Kind.UNAUTHORIZED || e.code == 409
         show(id, if (auto && later) null else AtMac(LlmJob.FAILED, problem = explain(e)))
         if (!later) onSettled(id)
-        if (later) Outcome.LATER else if (e.code != null) Outcome.SETTLED else Outcome.FAILED
+        if (later) Outcome.LATER else Outcome.SETTLED
     }
 
     @Synchronized
@@ -138,8 +138,9 @@ class MacSummaries(
         synchronized(this) { if (job.isActive) all.update { if (state == null) it - id else it + (id to state) } }
     }
 
-    private suspend fun write(id: String, auto: Boolean) {
-        val recording = dao.recording(id) ?: return
+    /** The job, if it failed on the Mac. */
+    private suspend fun write(id: String, auto: Boolean): LlmJob? {
+        val recording = dao.recording(id) ?: return null
         val rows = dao.segments(id, recording.revision)
         val names = dao.speakers(id).associate { it.id to it.display }
         val request = LlmRequest(recording.spoken, rows.map { LlmLine(it.id, it.speakerId?.let(names::get).orEmpty(), it.text) })
@@ -154,8 +155,11 @@ class MacSummaries(
                 job = now
                 if (now == null) continue
                 when (now.state) {
-                    LlmJob.DONE -> return save(recording, rows.mapTo(HashSet()) { it.id }, now.result ?: throw HubException(HubException.Kind.PROTOCOL, "No result."), auto)
-                    LlmJob.FAILED, LlmJob.CANCELLED -> throw HubException(HubException.Kind.PROTOCOL, "Not written.", said = now.error)
+                    LlmJob.DONE -> {
+                        save(recording, rows.mapTo(HashSet()) { it.id }, now.result ?: throw HubException(HubException.Kind.PROTOCOL, "No result."), auto)
+                        return null
+                    }
+                    LlmJob.FAILED, LlmJob.CANCELLED -> return now
                     else -> show(id, AtMac(now.state, now.ahead, now.step, now.steps))
                 }
             }
@@ -204,6 +208,7 @@ class MacSummaries(
     companion object {
         private const val WAIT_S = 25
         private const val PATIENCE = 10
+        private const val NOT_WRITTEN = "Your Mac couldn't write this summary. Try again, or look at Pochette on the Mac."
 
         /** The Mac is away or closing, has too much waiting, or something else has its address. */
         private fun passes(e: HubException) = e.kind == HubException.Kind.UNREACHABLE || e.kind == HubException.Kind.WRONG_CERTIFICATE || e.code == 503
@@ -213,7 +218,7 @@ class MacSummaries(
             e.kind == HubException.Kind.UNREACHABLE -> "Your Mac is out of reach. It goes on writing if it had started; try again when both are on the same WiFi."
             e.kind == HubException.Kind.UNAUTHORIZED -> "This phone is no longer connected to your Mac."
             e.kind == HubException.Kind.WRONG_CERTIFICATE -> "Something else answered in place of your Mac, so nothing was sent."
-            else -> "Your Mac couldn't write this summary. Try again, or look at Pochette on the Mac."
+            else -> NOT_WRITTEN
         }
     }
 }

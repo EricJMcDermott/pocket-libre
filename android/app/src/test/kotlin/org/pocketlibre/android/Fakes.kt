@@ -8,9 +8,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.pocketlibre.android.asr.AudioDecoder
 import org.pocketlibre.android.asr.SpeechEngine
 import org.pocketlibre.android.asr.VoiceSeparator
@@ -62,7 +65,11 @@ class Bench(settings: String = "settings") {
         return r
     }
 
-    fun close() { scope.cancel(); db.close() }
+    /** Work that still runs when the database goes fails with an error that JUnit puts down to some later test. */
+    fun close() {
+        runBlocking { withTimeoutOrNull(10_000) { scope.coroutineContext.job.cancelAndJoin() } ?: println("Bench: work goes on after the test") }
+        db.close()
+    }
 }
 
 suspend fun eventually(what: String, timeoutMs: Long = 10_000, check: suspend () -> Boolean) {
