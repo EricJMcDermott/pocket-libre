@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -38,12 +39,22 @@ class AutoSummaries(
     private val status: suspend (HubLink) -> HubLlm? = { HubClient(it).status().llm },
 ) {
     private val looks = MutableStateFlow(0)
+    /** Each return of the Mac is a reason of its own, even if it left and came back while nobody was looking. */
+    @Volatile private var reconnects = 0
+    private val connections = flow {
+        var previous: Boolean? = null
+        mac.map(::ready).distinctUntilChanged().collect { now ->
+            if (now && previous == false) reconnects++
+            previous = now
+            emit(now to reconnects)
+        }
+    }
     /** Everything after which there may be something to do. It isn't asked for on a timer while the Mac is away. */
     private val reasons = combine(
-        looks, mac.map(::ready), claude.map { it.running }, ::Triple,
-    ).distinctUntilChanged()
+        looks, connections, claude.map { it.running },
+    ) { looked, connection, writing -> Triple(looked, connection.first, writing) to connection.second }.distinctUntilChanged()
     /** What came up while the Mac was still writing the one it gave up on, which is no reason to go on. */
-    private var spent: Triple<Int, Boolean, Boolean>? = null
+    private var spent: Pair<Triple<Int, Boolean, Boolean>, Int>? = null
 
     init {
         scope.launch {
@@ -77,16 +88,25 @@ class AutoSummaries(
         return when (outcome) {
             Outcome.SETTLED -> true
             // Stopped on the Mac, or out of memory there: the next one would only load the model again.
-            Outcome.FAILED -> stillLoaded().also { if (!it) spent = Triple(looks.value, ready(mac.value), claude.value.running) }
+            Outcome.FAILED -> {
+                val before = reconnects
+                stillLoaded().also { if (!it) spent = Triple(looks.value, ready(mac.value), claude.value.running) to before }
+            }
             Outcome.LATER -> { delay(laterMs); true }
         }
     }
 
     /** No answer says nothing about the model, so it is asked for until there is one or the Mac is gone. */
     private suspend fun stillLoaded(): Boolean {
+        var missed = 0
         while (true) {
             val now = model()
-            if (now != null || !ready(mac.value)) return now?.loaded == true
+            if (now != null) return now.loaded
+            val state = mac.value
+            if (!ready(state)) {
+                // Without the app open, nothing watches the Mac, so ask it directly a few more times.
+                if (!state.unwatched || ++missed >= 4) return false
+            }
             delay(laterMs)
         }
     }

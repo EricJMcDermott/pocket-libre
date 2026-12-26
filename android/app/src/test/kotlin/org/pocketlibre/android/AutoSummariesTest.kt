@@ -47,9 +47,17 @@ class AutoSummariesTest {
     private val claude by lazy { Assistant(b.scope, b.library, b.prefs, AnthropicClient(anthropic.url("/"), readTimeoutSeconds = 2)) }
     private val summaries: MacSummaries = MacSummaries(b.scope, b.library, b.prefs::hub, retryMs = 20, onSettled = { auto.settled(it) })
     private val auto: AutoSummaries by lazy { AutoSummaries(b.scope, b.library, b.prefs, summaries, sync.status, claude.summarizing, laterMs = 100, status = {
-        if (summaries.writing.value.values.any { at -> at.problem != null } && misses.getAndUpdate { n -> maxOf(0, n - 1) } > 0) throw HubException(HubException.Kind.UNREACHABLE, "A hiccup.")
+        if (summaries.writing.value.values.any { at -> at.problem != null }) {
+            gate?.let { held ->
+                held.complete(Unit)
+                release.await()
+            }
+            if (misses.getAndUpdate { n -> maxOf(0, n - 1) } > 0) throw HubException(HubException.Kind.UNREACHABLE, "A hiccup.")
+        }
         HubClient(it).status().llm
     }) }
+    @Volatile private var gate: CompletableDeferred<Unit>? = null
+    private val release = CompletableDeferred<Unit>()
     /** How many questions for the Mac's state get no answer once something has failed. */
     private val misses = AtomicInteger()
     @After fun down() { sync.stop(); b.close(); mac.close(); anthropic.close() }
@@ -230,6 +238,50 @@ class AutoSummariesTest {
         eventually("failed") { at(bad)?.problem != null }
         eventually("goes on") { summary(next) != null }
         assertEquals(0, misses.get())
+    }
+
+    @Test fun `without the app open, a model that is still loaded goes on even if the Mac doesn't answer at first`() = runBlocking {
+        pair()
+        sync.stop()
+        misses.set(2)
+        val bad = talk("GARBAGE"); val next = talk("fine in the background")
+        eventually("failed") { at(bad)?.problem != null }
+        eventually("goes on in the background") { summary(next) != null }
+        assertEquals(0, misses.get())
+    }
+
+    @Test fun `without the app open, a stopped model stays stopped if the Mac doesn't answer at first`() = runBlocking {
+        pair()
+        sync.stop()
+        val slow = talk("SLOW"); val next = talk("later in the background")
+        eventually("being written") { asked("SLOW") == 1 }
+        misses.set(2)
+        mac.post("llm", """{"action":"stop"}""")
+        eventually("asked until it answered") { misses.get() == 0 }
+        delay(700)
+        assertEquals(1, starts())
+        assertEquals(listOf(next.id), queue())
+        assertNull(summary(slow))
+    }
+
+    @Test fun `the Mac coming back while its model is asked about goes on with what waited`() = runBlocking {
+        pair()
+        val slow = talk("SLOW"); val next = talk("after reconnecting during the question")
+        eventually("being written") { asked("SLOW") == 1 }
+        val held = CompletableDeferred<Unit>()
+        gate = held
+        misses.set(1)
+        mac.post("llm", """{"action":"stop"}""")
+        eventually("asking about the model") { held.isCompleted }
+        assertNotNull(at(slow)?.problem)
+        sync.stop()
+        delay(300)
+        sync.start()
+        connected()
+        delay(300)
+        release.complete(Unit)
+        eventually("written after reconnecting") { summary(next) != null }
+        assertEquals(1, asked("SLOW"))
     }
 
     @Test fun `the Mac coming back goes on with what waited after its model was stopped`() = runBlocking {
