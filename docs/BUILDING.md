@@ -55,6 +55,26 @@ $B/zipalign -c -P 16 4 Pochette-Android.apk     # 16 KB memory pages
 $B/aapt2 dump badging Pochette-Android.apk
 ```
 
+### Publishing a release
+
+`.github/workflows/publish-apk-release.yml` builds the app from a commit on
+`main`, signs it, checks it and puts it on the release page. It needs the key
+above as two repository secrets:
+
+| Secret | Content |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | the key file: `base64 < release.jks` |
+| `ANDROID_KEYSTORE_PASSWORD` | `storePassword` from `keystore.properties` |
+
+The workflow expects the alias `pocketlibre` and one password for the file and
+the key. Without the secrets, or with another key, it stops before building and
+publishes nothing.
+
+1. Raise `versionCode` and `versionName` in `android/app/build.gradle.kts` and
+   rewrite the notes in the workflow.
+2. Once that is on `main`, push the tag (`v1.3.0` for version 1.3.0), or start
+   the workflow by hand under **Actions**, which creates the tag.
+
 Release shrinking (R8) is off on purpose: nearly all of the size is the model,
 and shrinking can break the native bridges in ways only a phone shows.
 

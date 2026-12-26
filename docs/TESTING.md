@@ -1,10 +1,10 @@
 # What has been tested
 
-Pochette 1.2.0, December 2026.
+Pochette 1.3.0, December 2026.
 
 > **Pocket hardware unverified for this version.** 1.0.0 was used on a Pixel 8
 > with a PKT01 on firmware 1.8: pairing, fetching and transcribing ran, with
-> problems. 1.1.0 fixed them and 1.2.0 builds on it, but this version has itself
+> problems. 1.1.0 fixed them and 1.3.0 builds on it, but this version has itself
 > run only on the JVM, against a simulated recorder, and never on an Android
 > device.
 
@@ -16,7 +16,7 @@ Pochette 1.2.0, December 2026.
 | Offline first run | **Partly** | On the JVM: import, transcribe a real recording, find a known phrase at its time, edit a note, restart, export byte for byte. *Not run: the same on a phone in airplane mode.* |
 | Speakers | **Pass** on a computer | See below. |
 | Reliability | **Pass** on a computer | Silence, noise, damaged and duplicate files, full disk, stopping, a killed process, a hot phone, an hour of speech. *Not run: battery and heat on a phone.* |
-| Protocol | **Pass** simulated | Split and doubled packets, incomplete lists, truncated files, lost connections, silent connections, stalls, cancelling, firmware 1.7 and 1.8 WiFi limits, a refused key, deleting. Duplicate packets, a full queue and a missing WiFi end marker go through the real download code. *Not run: 1.2.0 with a real Pocket.* |
+| Protocol | **Pass** simulated | Split and doubled packets, incomplete lists, truncated files, lost connections, silent connections, stalls, cancelling, firmware 1.7 and 1.8 WiFi limits, a refused key, deleting. Duplicate packets, a full queue and a missing WiFi end marker go through the real download code. *Not run: 1.3.0 with a real Pocket.* |
 | Cloud | **Pass** simulated | Streaming, wrong key, 429, truncation, made-up references, cancelling, against a mock server. Recordings marked private send nothing, and no audio is ever in a request. *Not run: a real request.* |
 | Sync | **Pass** on Linux | The app's client against the real companion over TLS: pairing, declining, a wrong certificate, unpairing on either side, duplicate operations, edits on both sides, restarts. The companion was installed with the published command and used in Chrome. *Not run: a Mac, Safari, a phone.* |
 | Offline model | **Partly** | On Linux: see [below](#summaries-from-the-mac). *Not run: any of it on a Mac, or from a phone.* |
@@ -53,7 +53,7 @@ a long transcription can only be seen on one.
 
 ## Summaries from the Mac
 
-Not yet in a release. On a four-core server with 16 GB and AVX2, with the scripts
+New in 1.3.0. On a four-core server with 16 GB and AVX2, with the scripts
 run by bash 3.2, the version macOS has:
 
 - `install.sh --with-llm` built `llama-server`, downloaded the 10.7 GB from
@@ -142,8 +142,24 @@ words, too few to say that one is really better. What speaks for `q5_K` is
 speed, about four times on this server, and that can only be judged on a phone.
 [BUILDING.md](BUILDING.md#a-note-on-speed) says how to try it there.
 
-Beam search instead of greedy decoding (tried with `q5_K`) changed the errors by
-less than half a percentage point, so decoding stayed greedy.
+#### Beam search
+
+Whisper decodes greedily (`best_of = 2`). For 1.3.0, beam search
+(`beam_size = 5`) was tried on 20 passages of FLEURS in each language, one at a
+time through the app's native code with the bundled `q5_0` model and four
+threads:
+
+| | Greedy (in the app) | Beam search |
+| --- | --- | --- |
+| Italian, 463 words | 2.2% (10) | 2.2% (10) |
+| German, 427 words | 4.4% (19) | 4.9% (21) |
+| Time it / de | 391 s / 381 s | 395 s / 394 s |
+| Without capitals and punctuation | 0 of 40 | 2 of 40, both Italian |
+
+**Greedy stays**: beam search showed no gain, and two passages lost their
+capitals and punctuation. That is too little text to call either one better by
+word errors. An earlier try with `q5_K` also changed them by less than half a
+percentage point. The passages aren't the ones in the tables above.
 
 ### Found and fixed by these tests
 
@@ -190,6 +206,10 @@ cd .. && pip install --no-deps -e . && pip install -r requirements-test.txt && p
 `speechDir` holds `<name>.wav` (16 kHz, mono) and `<name>.json` with `text`,
 `language` and, for dialogues, `turns` as `[start ms, end ms, voice]`. Tests
 whose file is missing are skipped; `RealSpeechTest` lists the names.
+
+Results for 1.3.0: **548 passed, 15 skipped** (the ones that need the real
+models; of those, `NativeCloseTest`, the known phrase and the silence test ran
+separately and passed), lint without errors, **513** Python tests passed, `ruff` clean.
 
 Results after adding the offline model: **522 passed, 15 skipped**, lint without
 errors, **513** Python tests passed, `ruff` clean.

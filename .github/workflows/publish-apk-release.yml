@@ -2,59 +2,155 @@ name: Publish Pochette APK Release
 
 on:
   push:
-    branches: [main]
-    paths: [.github/workflows/publish-apk-release.yml]
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
         description: Release tag
         required: true
-        default: v1.2.0
+        default: v1.3.0
       title:
         description: Release title
         required: true
-        default: Pochette 1.2.0
+        default: Pochette 1.3.0
 
 permissions:
   contents: write
 
+concurrency:
+  group: publish-apk-release
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  # The certificate every release so far was signed with. Android installs an
+  # update only if it has the same one; see docs/BUILDING.md.
+  CERTIFICATE: 461630ccf560ba0267f9b02859b5eb28dfd7e31b3e76fd2b4f9160a8218e3ef1
+
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
-      - name: Assemble and verify APK
+      - uses: actions/checkout@v4
+        with:
+          # All commits, to check where this one belongs, but no old files: the
+          # APK branch alone has gigabytes of them.
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Check commit, tag and version
         run: |
-          curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/cursor/android-companion-app-c675/desktop/get-apk.sh -o /tmp/get-apk.sh
-          bash /tmp/get-apk.sh /tmp
-          ls -lh /tmp/Pochette-Android.apk
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$GITHUB_SHA is not on main."
+            exit 1
+          fi
+          version=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' android/app/build.gradle.kts)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The tag is $TAG, but android/app/build.gradle.kts says $version."
+            exit 1
+          fi
+          if tagged=$(git rev-parse -q --verify "refs/tags/$TAG^{commit}") && [ "$tagged" != "$(git rev-parse HEAD)" ]; then
+            echo "::error::$TAG already exists on $tagged. Run this workflow from that tag instead."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Before the build, so that a missing or wrong key shows up at once. There
+      # is no fallback to a debug key: such an app can't be installed over the
+      # last release, and uninstalling that one deletes its recordings.
+      - name: Set up the release key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Add the secrets ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD; see docs/BUILDING.md."
+            exit 1
+          fi
+          umask 077
+          store="$RUNNER_TEMP/release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$store"
+          found=$(keytool -exportcert -keystore "$store" -alias pocketlibre -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d ' ' -f 1)
+          if [ "$found" != "$CERTIFICATE" ]; then
+            echo "::error::This is not the key of the earlier releases, or the password is wrong."
+            exit 1
+          fi
+          password=${KEYSTORE_PASSWORD//\\/\\\\}
+          printf '%s\n' "storeFile=$store" "storePassword=$password" "keyAlias=pocketlibre" "keyPassword=$password" > "$RUNNER_TEMP/keystore.properties"
+
+      - name: Install the Android SDK packages
+        run: |
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.31.6" > /dev/null
+
+      - name: Build
+        working-directory: android
+        env:
+          POCKETLIBRE_KEYSTORE_PROPERTIES: ${{ runner.temp }}/keystore.properties
+        run: |
+          ./gradlew --no-daemon :app:assembleRelease
+          mv app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/Pochette-Android.apk"
+
+      - name: Delete the release key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/keystore.properties"
+
+      - name: Verify the APK
+        run: |
+          set -o pipefail
+          apk="$RUNNER_TEMP/Pochette-Android.apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/certs.txt"
+          grep -q "certificate SHA-256 digest: $CERTIFICATE" "$RUNNER_TEMP/certs.txt"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          head -n 1 "$RUNNER_TEMP/badging.txt"
+          grep -q "^package: name='org.pocketlibre.android' .*versionName='$VERSION'" "$RUNNER_TEMP/badging.txt"
+          grep -qx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/badging.txt"
+          unzip -l "$apk" > "$RUNNER_TEMP/files.txt"
+          for file in \
+            assets/models/ggml-large-v3-turbo-q5_0.bin \
+            assets/models/ggml-silero-v5.1.2.bin \
+            assets/models/pyannote-segmentation-3-0.onnx \
+            assets/models/campplus-sv-zh-en-16k.onnx \
+            lib/arm64-v8a/libpocketwhisper.so \
+            lib/arm64-v8a/libwhisper.so \
+            lib/arm64-v8a/libsherpa-onnx-jni.so
+          do
+            grep -F " $file" "$RUNNER_TEMP/files.txt" || { echo "::error::$file is missing from the APK."; exit 1; }
+          done
+          ls -l "$apk"
+
+      # The notes are for 1.3.0. Rewrite them together with the next versionName.
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || 'v1.2.0' }}
-          TITLE: ${{ inputs.title || 'Pochette 1.2.0' }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: ${{ inputs.title }}
         run: |
-          cat <<'EOF' > /tmp/notes.md
-          Pochette v1.2.0 for Android (arm64, Android 10+).
+          apk="$RUNNER_TEMP/Pochette-Android.apk"
+          notes="$RUNNER_TEMP/notes.md"
+          cat > "$notes" <<'EOF'
+          Pochette 1.3.0 for Android (arm64, Android 10 or newer).
 
-          ### Highlights
-          - **Single bundled multilingual model:** Whisper `ggml-large-v3-turbo-q5_0` (high accuracy for Italian, German, and English), Silero VAD, pyannote 3.0, and CAM++.
-          - **Auto-detected language badges & Library filter:** Recordings show detected language and can be filtered alongside Quick Tags (`Personal`, `Work`, or custom tags in Settings).
-          - **In-transcript Find & long-press actions:** Search within any transcript and long-press a segment to create a task or copy.
-          - **Redesigned Notes tab:** Claude summary (`claude-sonnet-5-6` default) sits at the top without clutter.
-          - **Pocket PKT01 firmware 1.8 fixes:** Device-side delete (`APP&D` / Free up space), fetch stall timeouts with BLE fallback, JNI lifetime fix, and crash-log recovery.
+          ### New
+          - **Summaries and to-dos on your Mac, offline.** A paired Mac writes them with Qwen3.5-35B-A3B. The transcript goes over your own WiFi and nowhere else; no account or key. The Mac needs 16 GB of memory and a one-time setup with a 10.7 GB download: see [Summaries on the Mac](https://github.com/EricJMcDermott/pocket-libre/blob/main/docs/INSTALL.md#summaries-on-the-mac-optional).
+          - **Summarise every new recording.** Switch it on under **Settings → Your Mac**, and each new recording is summarised once it is transcribed. If the Mac isn't there, it waits.
 
           ### Install
-          Download `Pochette-Android.apk` below on your Android phone and open it to install (updates in place over v1.0.0/v1.1.0, keeping existing recordings).
-
-          - **APK SHA-256:** `17b2fc01e558e5e65b3500594e726810c773090b580f92e34ff8354eab748c48`
+          Open `Pochette-Android.apk` on the phone and install it over the version you have. Recordings, notes and settings stay. Don't uninstall the old version first: that deletes its recordings.
           EOF
-          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "$TAG" /tmp/Pochette-Android.apk --clobber --repo "${{ github.repository }}"
-            gh release edit "$TAG" --draft=false --latest --title "$TITLE" --notes-file /tmp/notes.md --repo "${{ github.repository }}"
+          sum=$(sha256sum "$apk" | cut -d ' ' -f 1)
+          printf '\n%s\n' "**SHA-256 of the APK:** \`$sum\`" >> "$notes"
+          title=${TITLE:-Pochette $VERSION}
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$apk" --clobber
+            gh release edit "$TAG" --draft=false --latest --title "$title" --notes-file "$notes"
           else
-            gh release create "$TAG" /tmp/Pochette-Android.apk \
-              --repo "${{ github.repository }}" \
-              --title "$TITLE" \
-              --notes-file /tmp/notes.md \
-              --latest
+            gh release create "$TAG" "$apk" --target "$GITHUB_SHA" --title "$title" --notes-file "$notes" --latest
           fi

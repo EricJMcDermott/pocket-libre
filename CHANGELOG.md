@@ -8,7 +8,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- **Pochette, an Android app** (`android/`, version 1.2.0). It fetches
+- **Pochette, an Android app** (`android/`, version 1.3.0). It fetches
   recordings from the Pocket over Bluetooth or the Pocket's own WiFi, plays
   them, transcribes them on the phone with Whisper large-v3-turbo, tells
   speakers apart, and keeps notes, tasks, marked moments and tags. Claude
