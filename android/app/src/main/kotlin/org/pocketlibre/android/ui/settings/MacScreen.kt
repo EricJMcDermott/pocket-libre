@@ -63,6 +63,9 @@ data class MacView(
     val problem: String? = null,
     /** The model on the Mac; null as long as nothing is known about it. */
     val llm: HubLlm? = null,
+    val auto: Boolean = false,
+    /** New recordings that still wait for a summary from the Mac. */
+    val queued: Int = 0,
 )
 
 interface MacActions {
@@ -73,6 +76,7 @@ interface MacActions {
     fun connect(address: String, code: String) {}
     fun cancel() {}
     fun setAudio(on: Boolean) {}
+    fun setAuto(on: Boolean) {}
     fun unpair() {}
     fun conflicts() {}
     fun dismiss() {}
@@ -176,7 +180,8 @@ private fun Paired(state: MacView, actions: MacActions) {
     SectionLabel("What goes to your Mac")
     Text("Titles, transcripts, speaker names, notes, marked moments, tasks and summaries, whenever both are open on the same WiFi. Your Anthropic key and the key to your Pocket never leave this phone.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
     ToggleRow("The audio too", state.audio, actions::setAudio, Modifier.padding(top = 8.dp), detail = "Also gives you a second copy of your recordings")
-    state.llm?.let { Offline(it, actions) }
+    // A Mac that is there and says nothing about it has an older Pochette.
+    if (state.llm != null || state.auto || state.state != MacState.CONNECTED) Offline(state, actions)
     LinkRow("Disconnect from this Mac", { ending = true }, color = c.danger, chevron = false)
     if (ending) Sheet({ ending = false }, "Disconnect ${state.name}?") {
         Text("What's already on your Mac stays there, and everything here stays here. They just stop talking to each other.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
@@ -188,14 +193,25 @@ private fun Paired(state: MacView, actions: MacActions) {
 }
 
 @Composable
-private fun Offline(llm: HubLlm, actions: MacActions) {
+private fun Offline(state: MacView, actions: MacActions) {
     val c = Pocket.colors
+    val llm = state.llm
     SectionLabel("Summaries on your Mac")
-    if (llm.installed) {
-        Text("${llm.model ?: "A model on your Mac"} writes summaries and to-dos there, and nothing goes to the internet. Open a recording and tap “Summarise on your Mac”.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
+    if (llm == null) {
+        Text("If the model is set up there, your Mac writes summaries and to-dos, and nothing goes to the internet.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
+    } else if (llm.installed) {
+        Text("${llm.model ?: "A model on your Mac"} writes summaries and to-dos there, and nothing goes to the internet. Open a recording and tap “Summarise on your Mac”, or let it happen by itself.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
         if (llm.problem != null) Notice("Last time: ${llm.problem}", Modifier.padding(horizontal = Pocket.margin).padding(top = 12.dp))
     } else {
         Text("Your Mac can write summaries and to-dos itself, without the internet. It needs 16 GB of memory and about 13 GB of free disk space.", Modifier.padding(horizontal = Pocket.margin), style = Type.body, color = c.ink)
         LinkRow("Send the setup line to my Mac", { actions.sendCommand(offline = true) })
     }
+    if (llm?.installed != false || state.auto) ToggleRow(
+        "Summarise every new recording", state.auto, actions::setAuto, Modifier.padding(top = 8.dp),
+        detail = when {
+            state.auto && state.queued == 1 -> "1 recording is waiting for your Mac"
+            state.auto && state.queued > 1 -> "${state.queued} recordings are waiting for your Mac"
+            else -> "Once it's transcribed. If your Mac isn't there, it happens when both are open again"
+        },
+    )
 }

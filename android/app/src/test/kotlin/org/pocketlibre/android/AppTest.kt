@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -118,6 +119,24 @@ class AppTest {
         press("Back")
         shown("Gärtnerei")
         assertTrue(ui.onAllNodesWithText("Garden").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun `summaries for every new recording are switched on and off in the settings`() {
+        tap("Skip for now")
+        // Without its key, which only a phone can store: paired as far as the screens know, and never reached.
+        ui.activity.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit().putString("hubName", "Marta's MacBook").commit()
+        graph.prefs.update { it }
+        press("More")
+        tap("Settings")
+        tap("Your Mac")
+        tap("Summarise every new recording")
+        assertTrue(graph.prefs.settings.value.macAuto)
+        val r = recording()
+        graph.autoSummaries.transcribed(r.id)
+        shown("1 recording is waiting for your Mac")
+        tap("Summarise every new recording")
+        assertFalse(graph.prefs.settings.value.macAuto)
+        assertTrue(graph.prefs.settings.value.macQueue.isEmpty())
     }
 
     private fun counter(text: String) = ui.waitUntil("counter $text", 10_000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }

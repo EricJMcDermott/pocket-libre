@@ -174,7 +174,7 @@ class DesktopSync(
 
     private suspend fun disconnect() {
         prefs.setHub(null)
-        prefs.update { it.copy(syncAudio = false) }
+        prefs.update { it.copy(syncAudio = false, macAuto = false) }
         library.syncing = false
         library.stopSyncing()
     }

@@ -271,6 +271,8 @@ class ScreensTest(private val name: String, private val qualifiers: String, priv
     @Test fun mac() = shot("70-mac") { MacScreen(MacView(), object : MacActions {}) { _, _ -> } }
     @Test fun macOffline() = shot("73-mac-offline") { MacScreen(MacView(MacStep.PAIRED, MacState.CONNECTED, "Marta's MacBook", "Connected. Everything is up to date", llm = HubLlm(true, "idle", "Qwen3.5 35B-A3B")), object : MacActions {}) { _, _ -> } }
     @Test fun macOfflineMissing() = shot("74-mac-offline-missing") { MacScreen(MacView(MacStep.PAIRED, MacState.CONNECTED, "Marta's MacBook", "Connected. Everything is up to date", llm = HubLlm(false)), object : MacActions {}) { _, _ -> } }
+    @Test fun macAuto() = shot("75-mac-auto") { MacScreen(MacView(MacStep.PAIRED, MacState.CONNECTED, "Marta's MacBook", "Connected. Everything is up to date", llm = HubLlm(true, "busy", "Qwen3.5 35B-A3B"), auto = true, queued = 3), object : MacActions {}) { _, _ -> } }
+    @Test fun macAutoAway() = shot("76-mac-auto-away") { MacScreen(MacView(MacStep.PAIRED, MacState.AWAY, "Marta's MacBook", "Your Mac isn't reachable right now. Last synced 2 hours ago", auto = true, queued = 1), object : MacActions {}) { _, _ -> } }
     @Test fun macType() = shot("71-mac-type") { MacScreen(MacView(MacStep.TYPE), object : MacActions {}) { _, _ -> } }
     @Test fun macPaired() = shot("72-mac-paired") {
         MacScreen(MacView(MacStep.PAIRED, MacState.CONNECTED, "Marta's MacBook", "Connected. Everything is up to date", conflicts = 1), object : MacActions {}) { _, _ -> }

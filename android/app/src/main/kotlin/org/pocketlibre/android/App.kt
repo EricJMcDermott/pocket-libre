@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.pocketlibre.android.ai.Assistant
+import org.pocketlibre.android.ai.AutoSummaries
 import org.pocketlibre.android.ai.MacSummaries
 import org.pocketlibre.android.asr.MediaDecoder
 import org.pocketlibre.android.asr.ModelSource
@@ -69,6 +70,8 @@ class Graph(val context: Context, val radio: Radio = AndroidRadio(context)) {
         conditions = PhoneConditions(context),
         keepAlive = { QuietService.start(context, TranscriptionService::class.java) },
         onHeld = { sayHeld() },
+        onTranscribed = { autoSummaries.transcribed(it) },
+        onEnded = { autoSummaries.look() },
     )
     val playback: Playback = MediaPlayback(context, scope, files, library)
     val recorder = RecorderManager(
@@ -79,7 +82,8 @@ class Graph(val context: Context, val radio: Radio = AndroidRadio(context)) {
     )
     val assistant = Assistant(scope, library, prefs)
     val desktop = DesktopSync(scope, library, files, prefs)
-    val macSummaries = MacSummaries(scope, library, prefs::hub)
+    val macSummaries = MacSummaries(scope, library, prefs::hub, onSettled = { autoSummaries.settled(it) })
+    val autoSummaries: AutoSummaries = AutoSummaries(scope, library, prefs, macSummaries, desktop.status, assistant.summarizing)
 
     /** Short messages and places to go, for whichever screen is showing. */
     val events = MutableSharedFlow<Event>(extraBufferCapacity = 8)

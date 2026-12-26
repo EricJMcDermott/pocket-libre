@@ -263,7 +263,9 @@ class Library(private val db: Db, val files: AudioStore, private val now: () -> 
 
     private suspend fun reindexTags(id: String) = reindex(id, "tag", dao.tagsOf(id).map { Triple(it.id, 0L, it.name) })
 
-    suspend fun saveSummary(row: SummaryRow) = change {
+    /** With [onlyFirst], one that was written meanwhile stays. */
+    suspend fun saveSummary(row: SummaryRow, onlyFirst: Boolean = false) = change {
+        if (onlyFirst && dao.summary(row.recordingId) != null) return@change
         for (old in listOfNotNull(dao.summary(row.recordingId))) pushDelete(Entities.SUMMARY, old.id, old.recordingId)
         dao.deleteSummariesOf(row.recordingId)
         dao.upsert(row)

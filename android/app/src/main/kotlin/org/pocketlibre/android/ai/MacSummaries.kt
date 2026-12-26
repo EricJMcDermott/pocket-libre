@@ -1,6 +1,9 @@
 package org.pocketlibre.android.ai
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -31,39 +34,87 @@ import org.pocketlibre.core.sync.LlmTodo
 /** Where one recording stands at the Mac. */
 data class AtMac(val state: String = LlmJob.QUEUED, val ahead: Int = 0, val step: Int = 0, val steps: Int = 0, val problem: String? = null)
 
+/** How it ended: over for good, a job the Mac gave up on, or nothing that a later try couldn't mend. */
+enum class Outcome { SETTLED, FAILED, LATER }
+
 /**
- * Summaries and to-dos from the model on the paired Mac, only ever on request.
+ * Summaries and to-dos from the model on the paired Mac. [AutoSummaries] asks
+ * for them by itself if that is switched on.
  *
  * The Mac writes one at a time, so several recordings can wait there. It goes
  * on while the phone is out of reach, and has the result when it is back.
  */
-class MacSummaries(private val scope: CoroutineScope, private val library: Library, private val hub: () -> HubLink?, private val retryMs: Long = 2_000) {
+class MacSummaries(
+    private val scope: CoroutineScope,
+    private val library: Library,
+    private val hub: () -> HubLink?,
+    private val retryMs: Long = 2_000,
+    /** Written, refused or stopped: there is no reason to try this recording again by itself. */
+    private val onSettled: (recordingId: String) -> Unit = {},
+) {
     private val dao = library.dao
     private val all = MutableStateFlow<Map<String, AtMac>>(emptyMap())
     val writing: StateFlow<Map<String, AtMac>> = all.asStateFlow()
     private val jobs = HashMap<String, Job>()
 
+    fun summarize(recordingId: String) { begin(recordingId, false) }
+
+    /**
+     * The same without being asked: keeps to itself what will pass, and never
+     * replaces a summary. Stops when the caller is cancelled.
+     */
+    suspend fun automatically(recordingId: String): Outcome {
+        val (job, outcome) = begin(recordingId, true) ?: return Outcome.LATER
+        try {
+            return outcome.await()
+        } catch (e: CancellationException) {
+            halt(recordingId, job)
+            throw e
+        }
+    }
+
+    /** Null while this one is being written already. */
     @Synchronized
-    fun summarize(recordingId: String) {
-        val before = jobs[recordingId]
-        if (before?.isActive == true) return
-        all.update { it + (recordingId to AtMac()) }
-        jobs[recordingId] = scope.launch {
-            // One that was just stopped still has to say so on the Mac, or it would take this one with it.
-            before?.join()
+    private fun begin(id: String, auto: Boolean): Pair<Job, Deferred<Outcome>>? {
+        val before = jobs[id]
+        if (before?.isActive == true) return null
+        all.update { it + (id to AtMac()) }
+        val outcome = CompletableDeferred<Outcome>()
+        val job = scope.launch {
             try {
-                write(recordingId)
-                show(recordingId, null)
-            } catch (e: HubException) {
-                show(recordingId, AtMac(LlmJob.FAILED, problem = explain(e)))
+                // One that was just stopped still has to say so on the Mac, or it would take this one with it.
+                before?.join()
+                outcome.complete(run(id, auto))
+            } finally {
+                outcome.complete(Outcome.SETTLED)
             }
         }
+        jobs[id] = job
+        return job to outcome
+    }
+
+    private suspend fun run(id: String, auto: Boolean): Outcome = try {
+        write(id, auto)
+        show(id, null)
+        onSettled(id)
+        Outcome.SETTLED
+    } catch (e: HubException) {
+        val later = passes(e) || e.kind == HubException.Kind.UNAUTHORIZED || e.code == 409
+        show(id, if (auto && later) null else AtMac(LlmJob.FAILED, problem = explain(e)))
+        if (!later) onSettled(id)
+        if (later) Outcome.LATER else if (e.code != null) Outcome.SETTLED else Outcome.FAILED
     }
 
     @Synchronized
     fun stop(recordingId: String) {
-        jobs[recordingId]?.cancel()
-        all.update { it - recordingId }
+        halt(recordingId, jobs[recordingId])
+        onSettled(recordingId)
+    }
+
+    @Synchronized
+    private fun halt(id: String, job: Job?) {
+        job?.cancel()
+        all.update { it - id }
     }
 
     /** What went wrong was read. Something that is still running isn't touched. */
@@ -78,7 +129,7 @@ class MacSummaries(private val scope: CoroutineScope, private val library: Libra
         synchronized(this) { if (job.isActive) all.update { if (state == null) it - id else it + (id to state) } }
     }
 
-    private suspend fun write(id: String) {
+    private suspend fun write(id: String, auto: Boolean) {
         val recording = dao.recording(id) ?: return
         val rows = dao.segments(id, recording.revision)
         val names = dao.speakers(id).associate { it.id to it.display }
@@ -94,7 +145,7 @@ class MacSummaries(private val scope: CoroutineScope, private val library: Libra
                 job = now
                 if (now == null) continue
                 when (now.state) {
-                    LlmJob.DONE -> return save(recording, rows.mapTo(HashSet()) { it.id }, now.result ?: throw HubException(HubException.Kind.PROTOCOL, "No result."))
+                    LlmJob.DONE -> return save(recording, rows.mapTo(HashSet()) { it.id }, now.result ?: throw HubException(HubException.Kind.PROTOCOL, "No result."), auto)
                     LlmJob.FAILED, LlmJob.CANCELLED -> throw HubException(HubException.Kind.PROTOCOL, "Not written.", said = now.error)
                     else -> show(id, AtMac(now.state, now.ahead, now.step, now.steps))
                 }
@@ -111,11 +162,11 @@ class MacSummaries(private val scope: CoroutineScope, private val library: Libra
         if (e.code == 404) null else throw e
     }
 
-    private suspend fun save(recording: Recording, lines: Set<String>, result: LlmResult) {
+    private suspend fun save(recording: Recording, lines: Set<String>, result: LlmResult, auto: Boolean) {
         // Deleted while the Mac was at it.
         if (dao.recording(recording.id) == null) return
         val actions = result.todos.filter { it.status == LlmTodo.OPEN }.map { SummaryLine(it.task, listOf(it.line).filter(lines::contains)) }
-        library.saveSummary(SummaryRow(Library.newId(), recording.id, recording.revision, result.model, System.currentTimeMillis(), result.summary.trim(), "[]", "[]", Library.JSON.encodeToString(actions)))
+        library.saveSummary(SummaryRow(Library.newId(), recording.id, recording.revision, result.model, System.currentTimeMillis(), result.summary.trim(), "[]", "[]", Library.JSON.encodeToString(actions)), onlyFirst = auto)
     }
 
     /** The Mac may get a new address, be closing or be out of reach for a while; the sync next door finds it again. */
@@ -134,8 +185,7 @@ class MacSummaries(private val scope: CoroutineScope, private val library: Libra
                 try {
                     return ask(client())
                 } catch (e: HubException) {
-                    val passes = e.kind == HubException.Kind.UNREACHABLE || e.kind == HubException.Kind.WRONG_CERTIFICATE || e.code == 503
-                    if (!passes || ++misses >= PATIENCE) throw e
+                    if (!passes(e) || ++misses >= PATIENCE) throw e
                     delay(retryMs * misses)
                 }
             }
@@ -145,6 +195,9 @@ class MacSummaries(private val scope: CoroutineScope, private val library: Libra
     companion object {
         private const val WAIT_S = 25
         private const val PATIENCE = 10
+
+        /** The Mac is away or closing, has too much waiting, or something else has its address. */
+        private fun passes(e: HubException) = e.kind == HubException.Kind.UNREACHABLE || e.kind == HubException.Kind.WRONG_CERTIFICATE || e.code == 503
 
         internal fun explain(e: HubException): String = when {
             e.said != null -> e.said!!

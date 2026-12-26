@@ -568,6 +568,7 @@ private fun MacRoute(graph: Graph, nav: NavHostController) {
         override fun connect(address: String, code: String) = m.typed(address, code)
         override fun cancel() { m.back() }
         override fun setAudio(on: Boolean) = m.setAudio(on)
+        override fun setAuto(on: Boolean) = m.setAuto(on)
         override fun unpair() = m.unpair()
         override fun conflicts() { settling = true }
         override fun dismiss() = m.dismiss()
