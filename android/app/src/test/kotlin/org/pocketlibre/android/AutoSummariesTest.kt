@@ -218,7 +218,7 @@ class AutoSummariesTest {
         assertEquals(1, asked("SLOW"))
     }
 
-    @Test fun `a summary the phone couldn't save stays queued and is tried again`() = runBlocking {
+    @Test fun `a summary the phone couldn't save says so once and holds up nobody`() = runBlocking {
         anthropic.start()
         mac.installModel()
         sync.pair(PairingInvite.parse(mac.invite().text("qr"))!!.copy(hosts = listOf("127.0.0.1"))) {}
@@ -230,17 +230,17 @@ class AutoSummariesTest {
         val writer = MacSummaries(scope, b.library, b.prefs::hub, retryMs = 20, onSettled = { automatic.settled(it) })
         automatic = AutoSummaries(scope, b.library, b.prefs, writer, sync.status, claude.summarizing, laterMs = 300)
         b.prefs.update { it.copy(macAuto = true) }
-        val r = written("save this later")
-        automatic.transcribed(r.id); automatic.look()
-        eventually("failure shown") { writer.writing.value[r.id]?.problem != null }
-        delay(100)
-        assertEquals(listOf(r.id), queue())
+        val r = written("no room"); val next = written("the one behind it")
+        automatic.transcribed(r.id); automatic.transcribed(next.id); automatic.look()
+        eventually("both said") { listOf(r, next).all { writer.writing.value[it.id]?.problem != null } }
+        eventually("nothing waits") { queue().isEmpty() }
+        delay(700)
+        assertEquals("in the crash log, and not again and again", 2, errors.size)
         assertNull(summary(r))
-        assertTrue(errors.isNotEmpty())
 
         b.db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_summary")
-        eventually("saved on another try") { summary(r) != null }
-        eventually("nothing waits") { queue().isEmpty() }
+        writer.summarize(r.id)
+        eventually("saved by hand") { summary(r) != null }
         eventually("nothing shown") { writer.writing.value[r.id] == null }
     }
 

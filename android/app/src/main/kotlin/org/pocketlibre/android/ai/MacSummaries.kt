@@ -89,7 +89,9 @@ class MacSummaries(
                 throw e
             } catch (e: Throwable) {
                 show(id, AtMac(LlmJob.FAILED, problem = "This summary couldn't be written or saved on the phone. Try again."))
-                outcome.complete(Outcome.LATER)
+                // Tried again by itself, it would hold up all the others for as long as it goes wrong.
+                onSettled(id)
+                outcome.complete(Outcome.FAILED)
                 throw e
             } finally {
                 outcome.complete(Outcome.SETTLED)
