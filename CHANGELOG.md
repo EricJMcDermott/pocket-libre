@@ -8,7 +8,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- **Pochette, an Android app** (`android/`, version 1.2.0). It fetches
+- **Pochette, an Android app** (`android/`, version 1.3.0). It fetches
   recordings from the Pocket over Bluetooth or the Pocket's own WiFi, plays
   them, transcribes them on the phone with Whisper large-v3-turbo, tells
   speakers apart, and keeps notes, tasks, marked moments and tags. Claude
@@ -24,6 +24,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Mac**, or does it for every new recording if you switch that on. The model
   loads on demand, works on one recording at a time and is unloaded when idle.
   See [docs/INSTALL.md](docs/INSTALL.md#4-your-mac).
+
+### Changed
+
+- **Pochette decodes speech with beam search** (`beam_size = 5`) instead of
+  greedily. There is no setting for it. See
+  [docs/TESTING.md](docs/TESTING.md#beam-search).
 
 ### Fixed
 
