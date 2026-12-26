@@ -186,7 +186,7 @@ Java_org_pocketlibre_android_asr_WhisperNative_transcribe(
     std::string lang_copy(lang);
     env->ReleaseStringUTFChars(language, lang);
 
-    whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
     params.n_threads = threads;
     params.language = lang_copy.c_str();
     params.translate = false;
@@ -198,6 +198,9 @@ Java_org_pocketlibre_android_asr_WhisperNative_transcribe(
     params.suppress_blank = true;
     params.suppress_nst = true;
     params.token_timestamps = true;
+    params.beam_search.beam_size = 5;
+    // Beam search only covers temperature 0. Retries of a passage that came out
+    // badly are sampled, and with this unset they'd get a single candidate.
     params.greedy.best_of = 2;
     params.abort_callback = [](void * user) { return static_cast<Sessions<whisper_context>::Session *>(user)->stopped(); };
     params.abort_callback_user_data = model.get();
