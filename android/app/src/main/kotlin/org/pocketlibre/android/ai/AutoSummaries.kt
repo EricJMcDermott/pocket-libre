@@ -17,6 +17,7 @@ import org.pocketlibre.android.desktop.MacState
 import org.pocketlibre.android.desktop.MacStatus
 import org.pocketlibre.core.sync.HubClient
 import org.pocketlibre.core.sync.HubException
+import org.pocketlibre.core.sync.HubLink
 import org.pocketlibre.core.sync.HubLlm
 
 /**
@@ -34,6 +35,7 @@ class AutoSummaries(
     private val mac: StateFlow<MacStatus>,
     private val claude: StateFlow<Summarizing>,
     private val laterMs: Long = 60_000,
+    private val status: suspend (HubLink) -> HubLlm? = { HubClient(it).status().llm },
 ) {
     private val looks = MutableStateFlow(0)
     /** Everything after which there may be something to do. It isn't asked for on a timer while the Mac is away. */
@@ -75,9 +77,17 @@ class AutoSummaries(
         return when (outcome) {
             Outcome.SETTLED -> true
             // Stopped on the Mac, or out of memory there: the next one would only load the model again.
-            // Without an answer, the next round finds out whether the Mac is still there.
-            Outcome.FAILED -> (model()?.loaded != false).also { if (!it) spent = Triple(looks.value, ready(mac.value), claude.value.running) }
+            Outcome.FAILED -> stillLoaded().also { if (!it) spent = Triple(looks.value, ready(mac.value), claude.value.running) }
             Outcome.LATER -> { delay(laterMs); true }
+        }
+    }
+
+    /** No answer says nothing about the model, so it is asked for until there is one or the Mac is gone. */
+    private suspend fun stillLoaded(): Boolean {
+        while (true) {
+            val now = model()
+            if (now != null || !ready(mac.value)) return now?.loaded == true
+            delay(laterMs)
         }
     }
 
@@ -95,7 +105,7 @@ class AutoSummaries(
 
     /** Asks the Mac itself: the app may be in the background, where nothing else keeps in touch with it. */
     private suspend fun model(): HubLlm? = try {
-        prefs.hub()?.let { HubClient(it).status().llm }
+        prefs.hub()?.let { status(it) }
     } catch (_: HubException) {
         null
     }
