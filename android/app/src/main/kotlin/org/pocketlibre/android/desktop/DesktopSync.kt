@@ -34,8 +34,8 @@ import java.net.SocketTimeoutException
 
 enum class MacState { UNPAIRED, AWAY, CONNECTED, REVOKED }
 
-/** [llm] is only known while connected, and never from a companion older than it. [unwatched] means the sync is stopped, so AWAY says nothing about the Mac. */
-data class MacStatus(val state: MacState = MacState.UNPAIRED, val sendingAudio: String? = null, val problem: String? = null, val llm: HubLlm? = null, val unwatched: Boolean = false)
+/** [llm] is only known while connected, and never from a companion older than it. */
+data class MacStatus(val state: MacState = MacState.UNPAIRED, val sendingAudio: String? = null, val problem: String? = null, val llm: HubLlm? = null)
 
 /** Keeps notes the same on the phone and the Mac while both are awake and on the same network. */
 class DesktopSync(
@@ -46,7 +46,7 @@ class DesktopSync(
     private val findMac: suspend (HubLink) -> String? = ::askNetwork,
     private val retryMs: Long = 4_000,
 ) {
-    private val current = MutableStateFlow(if (prefs.hub() != null) MacStatus(MacState.AWAY, unwatched = true) else MacStatus())
+    private val current = MutableStateFlow(MacStatus(if (prefs.hub() != null) MacState.AWAY else MacState.UNPAIRED))
     val status: StateFlow<MacStatus> = current.asStateFlow()
     val pending: Flow<Int> = library.sync.pendingCount()
     private var job: Job? = null
@@ -67,13 +67,7 @@ class DesktopSync(
     fun stop() {
         job?.cancel()
         job = null
-        current.update {
-            when (it.state) {
-                MacState.CONNECTED -> MacStatus(MacState.AWAY, unwatched = true)
-                MacState.AWAY -> it.copy(unwatched = true)
-                else -> it
-            }
-        }
+        if (current.value.state == MacState.CONNECTED) current.value = MacStatus(MacState.AWAY)
     }
 
     private suspend fun loop() {

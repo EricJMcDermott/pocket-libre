@@ -114,7 +114,6 @@ class Engine:
         self.ready = False
         self.key = ""
         self.asking: socket.socket | None = None
-        self.idle_unloaded = False
         self._end_leftover()
 
     @property
@@ -163,10 +162,9 @@ class Engine:
                 raise Stopped
             self.ready = True
 
-    def stop(self, idle: bool = False) -> None:
+    def stop(self) -> None:
         with self.lock:
             process, self.process, self.ready = self.process, None, False
-            self.idle_unloaded = idle and process is not None and process.poll() is None
             if self.asking:
                 _hang_up(self.asking)
         if process is None:
@@ -282,6 +280,7 @@ class Job:
     steps: int = 0
     result: dict | None = None
     error: str | None = None
+    loaded: bool = False  # after a failure: whether the next one finds the model ready
     ended: float = 0.0
     given_up: threading.Event = field(default_factory=threading.Event)
 
@@ -322,10 +321,7 @@ class Offline:
             state = "busy"
         else:
             state = "idle" if self.engine.usable else "stopped"
-        answer = {"installed": config is not None, "state": state, "model": config.name if config else None, "waiting": waiting, "problem": problem}
-        if state == "stopped" and self.engine.idle_unloaded:
-            answer["idleUnloaded"] = True
-        return answer
+        return {"installed": config is not None, "state": state, "model": config.name if config else None, "waiting": waiting, "problem": problem}
 
     def start(self) -> None:
         """Loads the model ahead of time. It is unloaded again when nothing comes."""
@@ -425,7 +421,7 @@ class Offline:
 
     def _view(self, job: Job) -> dict:
         ahead = self.waiting.index(job) + (self.current is not None) if job in self.waiting else 0
-        return {"id": job.id, "state": job.state, "version": job.version, "ahead": ahead, "step": job.step, "steps": job.steps, "result": job.result, "error": job.error}
+        return {"id": job.id, "state": job.state, "version": job.version, "ahead": ahead, "step": job.step, "steps": job.steps, "result": job.result, "error": job.error, "loaded": job.loaded}
 
     def _config(self) -> Config:
         config = Config.load(self.folder)
@@ -464,14 +460,12 @@ class Offline:
                     return
                 job = self.current = self.waiting.popleft() if self.waiting else None
                 warm = self.warm
-                if job or warm:
-                    self.engine.idle_unloaded = False
             if job:
                 self._run(job)
             elif warm:
                 self._load(warm.is_set)
             else:
-                self.engine.stop(idle=True)
+                self.engine.stop()
             with self.changed:
                 self.current = None
                 if warm and self.warm is warm:
@@ -522,9 +516,9 @@ class Offline:
         except (LlmError, AnswerError) as e:
             if isinstance(e, LlmError):
                 self.problem = str(e)
-            self._end(job, "failed", error=str(e))
+            self._end(job, "failed", error=str(e), loaded=self.engine.usable)
         except Exception:  # noqa: BLE001 - this thread has to outlive any one failure
-            self._end(job, "failed", error="The model gave an answer that couldn't be used.")
+            self._end(job, "failed", error="The model gave an answer that couldn't be used.", loaded=self.engine.usable)
 
 
 def _read(body: dict) -> tuple[list[Line], str | None, tuple[str, ...]]:

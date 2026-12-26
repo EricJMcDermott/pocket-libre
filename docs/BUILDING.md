@@ -102,7 +102,9 @@ phone ── TLS :8790 ── companion ── queue ── llama-server on 127.
 | `POST /v1/llm/jobs/<id>/cancel` | the job |
 
 All of them need the credential from pairing, and a phone sees only its own
-jobs. A finished job has `result`: `summary`, `todos` (`task`, `line`, `outcome`,
+jobs. A failed job has `error` for the user to read, and `loaded`: false if the
+model was stopped or broke down, so that a phone doesn't load it again by itself.
+A finished job has `result`: `summary`, `todos` (`task`, `line`, `outcome`,
 `status`), `language`, `model`. Entries that point at a line that wasn't sent are
 dropped.
 

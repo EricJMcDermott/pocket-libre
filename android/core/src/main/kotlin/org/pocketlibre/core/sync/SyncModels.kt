@@ -64,15 +64,15 @@ data class SyncChange(
 @Serializable data class AudioStatus(val received: Long, val complete: Boolean)
 
 /** The model on the Mac. An older companion says nothing about it. */
-@Serializable data class HubLlm(val installed: Boolean, val state: String = "", val model: String? = null, val problem: String? = null, val idleUnloaded: Boolean = false) {
-    /** Loaded, whether it is writing just now or not. */
-    val loaded: Boolean get() = state == "idle" || state == "busy"
-}
+@Serializable data class HubLlm(val installed: Boolean, val state: String = "", val model: String? = null, val problem: String? = null)
 
 @Serializable data class LlmLine(val id: String, val speaker: String, val text: String)
 @Serializable data class LlmRequest(val language: String?, val lines: List<LlmLine>, val want: List<String> = listOf("summary", "todos"))
 
-/** One recording in the Mac's queue. [version] goes up with every change. */
+/**
+ * One recording in the Mac's queue. [version] goes up with every change.
+ * [loaded] goes with a failure: false if somebody stopped the model or it broke down.
+ */
 @Serializable
 data class LlmJob(
     val id: String,
@@ -83,6 +83,7 @@ data class LlmJob(
     val steps: Int = 0,
     val result: LlmResult? = null,
     val error: String? = null,
+    val loaded: Boolean = false,
 ) {
     companion object {
         const val QUEUED = "queued"

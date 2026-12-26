@@ -5,10 +5,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -18,7 +15,6 @@ import org.pocketlibre.android.desktop.MacState
 import org.pocketlibre.android.desktop.MacStatus
 import org.pocketlibre.core.sync.HubClient
 import org.pocketlibre.core.sync.HubException
-import org.pocketlibre.core.sync.HubLink
 import org.pocketlibre.core.sync.HubLlm
 
 /**
@@ -36,34 +32,21 @@ class AutoSummaries(
     private val mac: StateFlow<MacStatus>,
     private val claude: StateFlow<Summarizing>,
     private val laterMs: Long = 60_000,
-    private val status: suspend (HubLink) -> HubLlm? = { HubClient(it).status().llm },
 ) {
-    private val looks = MutableStateFlow(0)
-    /** Each return of the Mac is a reason of its own, even if it left and came back while nobody was looking. */
-    @Volatile private var reconnects = 0
-    private val connections = flow {
-        var previous: Boolean? = null
-        mac.map(::ready).distinctUntilChanged().collect { now ->
-            if (now && previous == false) reconnects++
-            previous = now
-            emit(now to reconnects)
-        }
-    }
-    /** Everything after which there may be something to do. It isn't asked for on a timer while the Mac is away. */
-    private val reasons = combine(
-        looks, connections, claude.map { it.running },
-    ) { looked, connection, writing -> Triple(looked, connection.first, writing) to connection.second }.distinctUntilChanged()
-    /** What came up while the Mac was still writing the one it gave up on, which is no reason to go on. */
-    private var spent: Pair<Triple<Int, Boolean, Boolean>, Int>? = null
+    /**
+     * Counts everything after which there may be something to do: a job that ended,
+     * the Mac being back, Claude being done. While the Mac is away, no timer asks for it.
+     */
+    private val reasons = MutableStateFlow(0)
+    /** The last of them when the Mac was left without its model. Only a newer one is a reason to go on. */
+    private var spent = -1
 
     init {
+        scope.launch { mac.map(::ready).distinctUntilChanged().collect { if (it) look() } }
+        scope.launch { claude.map { it.running }.distinctUntilChanged().collect { if (!it) look() } }
         scope.launch {
             prefs.settings.map { it.macAuto }.distinctUntilChanged().collectLatest { on ->
-                if (on) reasons.conflate().collect {
-                    val ignored = it == spent
-                    spent = null
-                    if (!ignored) while (one()) Unit
-                }
+                if (on) reasons.collect { if (it > spent) while (one()) Unit }
             }
         }
     }
@@ -72,7 +55,7 @@ class AutoSummaries(
 
     fun settled(recordingId: String) { if (recordingId in prefs.settings.value.macQueue) prefs.update { it.copy(macQueue = it.macQueue - recordingId) } }
 
-    fun look() = looks.update { it + 1 }
+    fun look() = reasons.update { it + 1 }
 
     /** True when it makes sense to go on with the next one right away. */
     private suspend fun one(): Boolean {
@@ -88,27 +71,8 @@ class AutoSummaries(
         return when (outcome) {
             Outcome.SETTLED -> true
             // Stopped on the Mac, or out of memory there: the next one would only load the model again.
-            Outcome.FAILED -> {
-                val before = reconnects
-                stillLoaded().also { if (!it) spent = Triple(looks.value, ready(mac.value), claude.value.running) to before }
-            }
+            Outcome.UNLOADED -> { spent = reasons.value; false }
             Outcome.LATER -> { delay(laterMs); true }
-        }
-    }
-
-    /** No answer says nothing about the model, so it is asked for until there is one or the Mac is gone. */
-    private suspend fun stillLoaded(): Boolean {
-        var missed = 0
-        while (true) {
-            val now = model()
-            // Unloading an idle model is not somebody stopping it.
-            if (now != null) return now.loaded || (now.state == "stopped" && now.idleUnloaded)
-            val state = mac.value
-            if (!ready(state)) {
-                // Without the app open, nothing watches the Mac, so ask it directly a few more times.
-                if (!state.unwatched || ++missed >= 4) return false
-            }
-            delay(laterMs)
         }
     }
 
@@ -126,7 +90,7 @@ class AutoSummaries(
 
     /** Asks the Mac itself: the app may be in the background, where nothing else keeps in touch with it. */
     private suspend fun model(): HubLlm? = try {
-        prefs.hub()?.let { status(it) }
+        prefs.hub()?.let { HubClient(it).status().llm }
     } catch (_: HubException) {
         null
     }

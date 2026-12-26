@@ -25,8 +25,6 @@ import org.pocketlibre.android.desktop.MacState
 import org.pocketlibre.android.jobs.Processor
 import org.pocketlibre.core.Companion
 import org.pocketlibre.core.ai.AnthropicClient
-import org.pocketlibre.core.sync.HubClient
-import org.pocketlibre.core.sync.HubException
 import org.pocketlibre.core.sync.PairingInvite
 import org.pocketlibre.core.text
 import org.pocketlibre.core.transcript.Segment
@@ -34,7 +32,6 @@ import org.pocketlibre.core.transcript.Span
 import org.pocketlibre.core.transcript.SpeakerTurn
 import org.robolectric.RobolectricTestRunner
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicInteger
 
 /** New transcripts go to the Mac by themselves: the real companion, with a stand-in for the model. */
 @RunWith(RobolectricTestRunner::class)
@@ -46,20 +43,7 @@ class AutoSummariesTest {
     private val sync = DesktopSync(b.scope, b.library, b.files, b.prefs, findMac = { null }, retryMs = 50)
     private val claude by lazy { Assistant(b.scope, b.library, b.prefs, AnthropicClient(anthropic.url("/"), readTimeoutSeconds = 2)) }
     private val summaries: MacSummaries = MacSummaries(b.scope, b.library, b.prefs::hub, retryMs = 20, onSettled = { auto.settled(it) })
-    private val auto: AutoSummaries by lazy { AutoSummaries(b.scope, b.library, b.prefs, summaries, sync.status, claude.summarizing, laterMs = 100, status = {
-        if (summaries.writing.value.values.any { at -> at.problem != null }) {
-            gate?.let { held ->
-                held.complete(Unit)
-                release.await()
-            }
-            if (misses.getAndUpdate { n -> maxOf(0, n - 1) } > 0) throw HubException(HubException.Kind.UNREACHABLE, "A hiccup.")
-        }
-        HubClient(it).status().llm
-    }) }
-    @Volatile private var gate: CompletableDeferred<Unit>? = null
-    private val release = CompletableDeferred<Unit>()
-    /** How many questions for the Mac's state get no answer once something has failed. */
-    private val misses = AtomicInteger()
+    private val auto: AutoSummaries by lazy { AutoSummaries(b.scope, b.library, b.prefs, summaries, sync.status, claude.summarizing, laterMs = 100) }
     @After fun down() { sync.stop(); b.close(); mac.close(); anthropic.close() }
 
     private suspend fun pair(on: Boolean = true, model: Boolean = true) {
@@ -69,6 +53,11 @@ class AutoSummariesTest {
         connected()
         b.prefs.update { it.copy(macAuto = on) }
         auto.look()
+    }
+    /** The model goes as soon as it has nothing to do, which must not look like somebody stopped it. */
+    private fun unloadAtOnce() {
+        mac.installModel()
+        mac.home.resolve("llm/config.json").run { writeText(readText().replace("{", """{"idleSeconds":0,""")) }
     }
     private suspend fun connected() = eventually("connected") { sync.status.value.state == MacState.CONNECTED }
     private suspend fun away() { mac.stop(); eventually("noticed") { sync.status.value.state != MacState.CONNECTED } }
@@ -216,88 +205,30 @@ class AutoSummariesTest {
         assertEquals("not by itself", 1, asked("SLOW"))
     }
 
-    @Test fun `a stopped model stays stopped if the Mac doesn't answer at first`() = runBlocking {
+    @Test fun `an answer that can't be used holds up nobody, even if the Mac unloads its model right after`() = runBlocking {
+        unloadAtOnce()
+        pair(model = false)
+        val bad = talk("GARBAGE"); val next = talk("fine again")
+        eventually("goes on") { summary(next) != null }
+        assertNotNull(at(bad)?.problem)
+        sync.stop()
+        val again = talk("GARBAGE again"); val last = talk("fine in the background")
+        eventually("goes on without the app open") { summary(last) != null }
+        assertNotNull(at(again)?.problem)
+    }
+
+    @Test fun `without the app open, a stopped model stays stopped too`() = runBlocking {
         pair()
+        sync.stop()
         val slow = talk("SLOW"); val next = talk("later then")
         eventually("being written") { asked("SLOW") == 1 }
-        misses.set(2)
         mac.post("llm", """{"action":"stop"}""")
         eventually("said on the recording") { at(slow)?.problem != null }
-        eventually("asked until it answered") { misses.get() == 0 }
         delay(700)
         assertEquals(1, starts())
         assertEquals(listOf(next.id), queue())
-        auto.look()
-        eventually("with the next reason") { summary(next) != null }
-    }
-
-    @Test fun `a model that is still loaded goes on, even if the Mac doesn't answer at first`() = runBlocking {
-        pair()
-        misses.set(2)
-        val bad = talk("GARBAGE"); val next = talk("fine again")
-        eventually("failed") { at(bad)?.problem != null }
-        eventually("goes on") { summary(next) != null }
-        assertEquals(0, misses.get())
-    }
-
-    @Test fun `without the app open, a model that is still loaded goes on even if the Mac doesn't answer at first`() = runBlocking {
-        pair()
-        sync.stop()
-        misses.set(2)
-        val bad = talk("GARBAGE"); val next = talk("fine in the background")
-        eventually("failed") { at(bad)?.problem != null }
-        eventually("goes on in the background") { summary(next) != null }
-        assertEquals(0, misses.get())
-    }
-
-    @Test fun `without the app open, unloading an idle model while asking again doesn't hold up the queue`() = runBlocking {
-        pair()
-        mac.home.resolve("llm/config.json").run { writeText(readText().replace("{", """{"idleSeconds":1,""")) }
-        sync.stop()
-        val held = CompletableDeferred<Unit>()
-        gate = held
-        misses.set(1)
-        val bad = talk("GARBAGE"); val next = talk("fine after unloading")
-        eventually("asking about the model") { held.isCompleted }
-        assertNotNull(at(bad)?.problem)
-        eventually("unloaded when idle") { mac.get("llm").text("state") == "stopped" }
-        release.complete(Unit)
-        eventually("goes on after unloading") { summary(next) != null }
-        assertEquals(0, misses.get())
-        assertEquals(1, asked("GARBAGE"))
-    }
-
-    @Test fun `without the app open, a stopped model stays stopped if the Mac doesn't answer at first`() = runBlocking {
-        pair()
-        sync.stop()
-        val slow = talk("SLOW"); val next = talk("later in the background")
-        eventually("being written") { asked("SLOW") == 1 }
-        misses.set(2)
-        mac.post("llm", """{"action":"stop"}""")
-        eventually("asked until it answered") { misses.get() == 0 }
-        delay(700)
-        assertEquals(1, starts())
-        assertEquals(listOf(next.id), queue())
-        assertNull(summary(slow))
-    }
-
-    @Test fun `the Mac coming back while its model is asked about goes on with what waited`() = runBlocking {
-        pair()
-        val slow = talk("SLOW"); val next = talk("after reconnecting during the question")
-        eventually("being written") { asked("SLOW") == 1 }
-        val held = CompletableDeferred<Unit>()
-        gate = held
-        misses.set(1)
-        mac.post("llm", """{"action":"stop"}""")
-        eventually("asking about the model") { held.isCompleted }
-        assertNotNull(at(slow)?.problem)
-        sync.stop()
-        delay(300)
         sync.start()
-        connected()
-        delay(300)
-        release.complete(Unit)
-        eventually("written after reconnecting") { summary(next) != null }
+        eventually("once the app is open") { summary(next) != null }
         assertEquals(1, asked("SLOW"))
     }
 
@@ -321,9 +252,7 @@ class AutoSummariesTest {
 
     @Test fun `a summary the phone couldn't save says so once and holds up nobody`() = runBlocking {
         anthropic.start()
-        mac.installModel()
-        // Unloaded as soon as it has nothing to do, which must not look like somebody stopped it.
-        mac.home.resolve("llm/config.json").run { writeText(readText().replace("{", """{"idleSeconds":0,""")) }
+        unloadAtOnce()
         sync.pair(PairingInvite.parse(mac.invite().text("qr"))!!.copy(hosts = listOf("127.0.0.1"))) {}
         connected()
         b.db.openHelper.writableDatabase.execSQL("CREATE TRIGGER fail_summary BEFORE INSERT ON summary BEGIN SELECT RAISE(ABORT, 'cannot save'); END")

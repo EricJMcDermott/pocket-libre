@@ -351,14 +351,8 @@ def test_the_model_is_unloaded_when_idle_and_comes_back(tmp_path):
         assert alive(pid)
         until(lambda: o.status()["state"] == "stopped", 5)
         assert not alive(pid)
-        assert o.status()["idleUnloaded"] is True
         assert finish(o, "p", o.submit("p", body("two")))["state"] == "done"
         assert len(starts(tmp_path)) == 2
-        assert "idleUnloaded" not in o.status()
-        until(lambda: o.status().get("idleUnloaded"), 5)
-        o.stop()
-        assert o.status()["state"] == "stopped"
-        assert "idleUnloaded" not in o.status()
     finally:
         o.close()
 
@@ -402,7 +396,7 @@ def test_stopping_fails_what_was_waiting_and_leaves_the_queue_usable(tmp_path, o
     offline.stop()
     for j in jobs:
         j = finish(offline, "p", j)
-        assert (j["state"], j["error"]) == ("failed", "The offline model was stopped on the Mac.")
+        assert (j["state"], j["error"], j["loaded"]) == ("failed", "The offline model was stopped on the Mac.", False)
     assert offline.status()["state"] == "stopped"
     assert finish(offline, "p", offline.submit("p", body("again")))["state"] == "done"
 
@@ -423,6 +417,7 @@ def test_a_crash_fails_one_job_and_not_the_next(offline):
     crash = finish(offline, "p", crash)
     assert crash["state"] == "failed"
     assert "memory" in crash["error"]
+    assert not crash["loaded"]
     assert finish(offline, "p", fine)["state"] == "done"
     assert offline.status()["problem"] is None
 
@@ -432,12 +427,23 @@ def test_nonsense_fails_the_job(offline):
     assert (job["state"], job["error"]) == ("failed", "The model's answer couldn't be read.")
 
 
+def test_a_failed_job_remembers_that_the_model_was_fine(tmp_path):
+    install(tmp_path, idle=0)
+    o = Offline(tmp_path)
+    try:
+        job = finish(o, "p", o.submit("p", body("GARBAGE", want=["todos"])))
+        until(lambda: o.status()["state"] == "stopped")
+        assert o.follow("p", job["id"])["loaded"]
+    finally:
+        o.close()
+
+
 def test_a_model_that_does_not_start_is_reported(tmp_path):
     install(tmp_path, behaviour="no start")
     o = Offline(tmp_path)
     try:
         job = finish(o, "p", o.submit("p", body("Hello")))
-        assert job["state"] == "failed"
+        assert (job["state"], job["loaded"]) == ("failed", False)
         assert "code 3" in job["error"]
         assert o.status()["problem"] == job["error"]
         assert o.status()["state"] == "stopped"
