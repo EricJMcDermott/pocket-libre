@@ -221,6 +221,8 @@ class AutoSummariesTest {
     @Test fun `a summary the phone couldn't save says so once and holds up nobody`() = runBlocking {
         anthropic.start()
         mac.installModel()
+        // Unloaded as soon as it has nothing to do, which must not look like somebody stopped it.
+        mac.home.resolve("llm/config.json").run { writeText(readText().replace("{", """{"idleSeconds":0,""")) }
         sync.pair(PairingInvite.parse(mac.invite().text("qr"))!!.copy(hosts = listOf("127.0.0.1"))) {}
         connected()
         b.db.openHelper.writableDatabase.execSQL("CREATE TRIGGER fail_summary BEFORE INSERT ON summary BEGIN SELECT RAISE(ABORT, 'cannot save'); END")

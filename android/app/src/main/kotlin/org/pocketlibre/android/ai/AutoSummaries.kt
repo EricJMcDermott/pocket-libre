@@ -75,7 +75,8 @@ class AutoSummaries(
         return when (outcome) {
             Outcome.SETTLED -> true
             // Stopped on the Mac, or out of memory there: the next one would only load the model again.
-            Outcome.FAILED -> (model()?.loaded == true).also { if (!it) spent = Triple(looks.value, ready(mac.value), claude.value.running) }
+            // Without an answer, the next round finds out whether the Mac is still there.
+            Outcome.FAILED -> (model()?.loaded != false).also { if (!it) spent = Triple(looks.value, ready(mac.value), claude.value.running) }
             Outcome.LATER -> { delay(laterMs); true }
         }
     }

@@ -91,6 +91,7 @@ class MacSummaries(
                 show(id, AtMac(LlmJob.FAILED, problem = "This summary couldn't be written or saved on the phone. Try again."))
                 // Tried again by itself, it would hold up all the others for as long as it goes wrong.
                 onSettled(id)
+                // Nothing the Mac did, so the next one can go there.
                 outcome.complete(Outcome.SETTLED)
                 throw e
             } finally {
