@@ -74,6 +74,8 @@ class AppTest {
 
         press("More")
         tap("Settings")
+        // The tags come from the database a moment later and push down what is below them.
+        ui.waitUntil(10_000) { ui.onAllNodesWithContentDescription("Delete the tag Work").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Open-source licences").performScrollTo().performClick()
         shown("Pocket Libre")
         press("Back")
