@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The root README describes Pochette, the Android app and Mac companion. The
+  inherited Pocket Libre command-line notes moved to
+  [docs/CLI.md](docs/CLI.md).
+
 ### Added
 
 - **Pochette, an Android app** (`android/`, version 1.3.0). It fetches
