@@ -69,9 +69,9 @@ recording's title and choose the right one.
 Works with macOS 10.15 or newer. A MacBook from 2014 can have macOS 11 Big Sur.
 
 1. On the Mac, open **Terminal** (press ⌘ and space, type `Terminal`, press
-   Return). Paste this line and press Return:
+   Return). Paste this line and press Return. The line starts with `curl`.
 
-   ```bash
+   ```
    curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/main/desktop/install.sh | bash
    ```
 
@@ -92,7 +92,7 @@ choose.
 
 To update, paste the same line again. To remove the program and keep the notes:
 
-```bash
+```
 curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/main/desktop/install.sh | bash -s -- --uninstall
 ```
 
@@ -102,9 +102,10 @@ The Mac can write summaries and to-dos itself, with Qwen3.5 35B-A3B. No account,
 no key, and the transcript stays on your WiFi.
 
 It needs macOS 11, 16 GB of memory and 13 GB of free disk space. Intel Macs need
-a processor with AVX2, as in the 2014 MacBook Pro. Paste into **Terminal**:
+a processor with AVX2, as in the 2014 MacBook Pro. Paste into **Terminal**.
+Keep the spaces around `--`, so the end of the line is `bash -s -- --with-llm`:
 
-```bash
+```
 curl -fsSL https://raw.githubusercontent.com/EricJMcDermott/pocket-libre/main/desktop/install.sh | bash -s -- --with-llm
 ```
 
